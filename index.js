@@ -13,9 +13,15 @@ app.get('/api/health', (req, res) => {
   res.json({ estado: 'ok', mensaje: 'API InforumGo funcionando' });
 });
 
-// Aquí se irán registrando las rutas reales, por ejemplo:
-// const authRoutes = require('./routes/auth.routes');
-// app.use('/api/auth', authRoutes);
+//auth routes
+const authRoutes = require('./routes/auth.routes');
+app.use('/api/auth', authRoutes);
+
+//roles y permisos
+const rolesRoutes = require('./routes/roles.routes');
+const permisosRoutes = require('./routes/permisos.routes');
+app.use('/api/roles', rolesRoutes);
+app.use('/api/permisos', permisosRoutes);
 
 const PORT = process.env.PORT || 3000;
 app.listen(PORT, () => {

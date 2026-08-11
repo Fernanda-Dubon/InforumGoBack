@@ -1,0 +1,81 @@
+const express = require('express');
+const verificarToken = require('../middleware/verificarToken');
+const rolModel = require('../models/rol.model');
+
+const router = express.Router();
+
+// GET /api/roles -> listado (tabla principal, imagen 2)
+router.get('/', verificarToken, async (req, res) => {
+  try {
+    const roles = await rolModel.listarTodos();
+    res.json(roles);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ mensaje: 'Error al obtener roles' });
+  }
+});
+
+// GET /api/roles/:id -> detalle con permisos (vista "Ver rol", imagen 3)
+router.get('/:id', verificarToken, async (req, res) => {
+  try {
+    const rol = await rolModel.buscarPorId(req.params.id);
+    if (!rol) return res.status(404).json({ mensaje: 'Rol no encontrado' });
+    res.json(rol);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ mensaje: 'Error al obtener el rol' });
+  }
+});
+
+// POST /api/roles -> crear (imagen 1)
+router.post('/', verificarToken, async (req, res) => {
+  try {
+    const { nombre, descripcion, permisoIds } = req.body;
+
+    if (!nombre || !nombre.trim()) {
+      return res.status(400).json({ mensaje: 'El nombre del rol es obligatorio' });
+    }
+
+    const id = await rolModel.crear(nombre.trim(), descripcion, permisoIds || []);
+    res.status(201).json({ id, mensaje: 'Rol creado correctamente' });
+  } catch (err) {
+    if (err.code === 'ER_DUP_ENTRY') {
+      return res.status(409).json({ mensaje: 'Ya existe un rol con ese nombre' });
+    }
+    console.error(err);
+    res.status(500).json({ mensaje: 'Error al crear el rol' });
+  }
+});
+
+// PUT /api/roles/:id -> editar (imagen 4)
+router.put('/:id', verificarToken, async (req, res) => {
+  try {
+    const { nombre, descripcion, permisoIds } = req.body;
+
+    if (!nombre || !nombre.trim()) {
+      return res.status(400).json({ mensaje: 'El nombre del rol es obligatorio' });
+    }
+
+    await rolModel.actualizar(req.params.id, nombre.trim(), descripcion, permisoIds || []);
+    res.json({ mensaje: 'Rol actualizado correctamente' });
+  } catch (err) {
+    if (err.code === 'ER_DUP_ENTRY') {
+      return res.status(409).json({ mensaje: 'Ya existe un rol con ese nombre' });
+    }
+    console.error(err);
+    res.status(500).json({ mensaje: 'Error al actualizar el rol' });
+  }
+});
+
+// DELETE /api/roles/:id
+router.delete('/:id', verificarToken, async (req, res) => {
+  try {
+    await rolModel.eliminar(req.params.id);
+    res.json({ mensaje: 'Rol eliminado correctamente' });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ mensaje: 'Error al eliminar el rol' });
+  }
+});
+
+module.exports = router;
