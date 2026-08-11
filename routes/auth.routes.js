@@ -17,6 +17,11 @@ router.post('/login', async (req, res) => {
     return res.status(401).json({ mensaje: 'Credenciales inválidas' });
   }
 
+  //Bloquea login si el usuario está inactivo
+  if (!usuario.activo) {
+    return res.status(403).json({ mensaje: 'Este usuario está inactivo. Contacta al administrador.' });
+  }
+
   const passwordValido = await bcrypt.compare(password, usuario.password_hash);
   if (!passwordValido) {
     return res.status(401).json({ mensaje: 'Credenciales inválidas' });
