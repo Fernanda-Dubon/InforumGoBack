@@ -61,6 +61,21 @@ async function eliminar(id) {
   await pool.query('DELETE FROM usuarios WHERE id = ?', [id]);
 }
 
+//Función para obtener los permisos de rol y utilizarlos al logearse
+async function obtenerPermisosPorRol(rolId) {
+  if (!rolId) return [];
+
+  const [rows] = await pool.query(
+    `SELECT p.codigo
+     FROM roles_permisos rp
+     JOIN permisos p ON p.id = rp.permiso_id
+     WHERE rp.rol_id = ?`,
+    [rolId]
+  );
+
+  return rows.map(r => r.codigo); // ej: ['empleados.crear', 'empleados.ver', ...]
+}
+
 module.exports = {
   buscarPorEmail,
   listarTodos,
@@ -69,5 +84,7 @@ module.exports = {
   actualizar,
   actualizarPassword,
   actualizarEstado,
-  eliminar
+  eliminar,
+  obtenerPermisosPorRol
 };
+
