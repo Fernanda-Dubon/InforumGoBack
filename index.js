@@ -1,33 +1,45 @@
 require('dotenv').config();
+
 const express = require('express');
 const cors = require('cors');
 
-const app = express();
+// ==== Rutas ====
+const authRoutes = require('./routes/auth.routes');
+const rolesRoutes = require('./routes/roles.routes');
+const permisosRoutes = require('./routes/permisos.routes');
+const usuariosRoutes = require('./routes/usuarios.routes');
+const departamentosRoutes = require('./routes/departamentos.routes');
+const puestosRoutes = require('./routes/puestos.routes');
+const empleadosRoutes = require('./routes/empleado.routes');
 
-// Middlewares globales
+const app = express();
+const PORT = process.env.PORT || 3000;
+
+// ==== Middlewares globales ====
 app.use(cors());
 app.use(express.json()); // permite leer JSON en el body de las peticiones
 
-// Ruta de prueba
+// ==== Ruta de prueba ====
 app.get('/api/health', (req, res) => {
   res.json({ estado: 'ok', mensaje: 'API InforumGo funcionando' });
 });
 
-//auth routes
-const authRoutes = require('./routes/auth.routes');
+// ==== Autenticación ====
 app.use('/api/auth', authRoutes);
 
-//roles y permisos
-const rolesRoutes = require('./routes/roles.routes');
-const permisosRoutes = require('./routes/permisos.routes');
+// ==== Roles y permisos ====
 app.use('/api/roles', rolesRoutes);
 app.use('/api/permisos', permisosRoutes);
 
-//Usuarios
-const usuariosRoutes = require('./routes/usuarios.routes');
+// ==== Usuarios ====
 app.use('/api/usuarios', usuariosRoutes);
 
-const PORT = process.env.PORT || 3000;
+// ==== Empleados ====
+app.use('/api/departamentos', departamentosRoutes);
+app.use('/api/puestos', puestosRoutes);
+app.use('/api/empleados', empleadosRoutes);
+
+// ==== Inicio del servidor ====
 app.listen(PORT, () => {
   console.log(`Servidor corriendo en http://localhost:${PORT}`);
 });

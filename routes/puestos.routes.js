@@ -1,0 +1,82 @@
+const express = require('express');
+const verificarToken = require('../middleware/verificarToken');
+const puestoModel = require('../models/puesto.model');
+
+const router = express.Router();
+
+router.get('/', verificarToken, async (req, res) => {
+  try {
+    const { departamentoId } = req.query;
+    const puestos = departamentoId
+      ? await puestoModel.listarPorDepartamento(departamentoId)
+      : await puestoModel.listarTodos();
+    res.json(puestos);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ mensaje: 'Error al obtener puestos' });
+  }
+});
+
+router.get('/:id', verificarToken, async (req, res) => {
+  try {
+    const puesto = await puestoModel.buscarPorId(req.params.id);
+    if (!puesto) return res.status(404).json({ mensaje: 'Puesto no encontrado' });
+    res.json(puesto);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ mensaje: 'Error al obtener el puesto' });
+  }
+});
+
+router.post('/', verificarToken, async (req, res) => {
+  try {
+    const { nombre, descripcion, departamentoId } = req.body;
+    if (!nombre || !nombre.trim() || !departamentoId) {
+      return res.status(400).json({ mensaje: 'Nombre y departamento son obligatorios' });
+    }
+
+    const id = await puestoModel.crear(nombre.trim(), descripcion, departamentoId);
+    res.status(201).json({ id, mensaje: 'Puesto creado correctamente' });
+  } catch (err) {
+    if (err.code === 'ER_DUP_ENTRY') {
+      return res.status(409).json({ mensaje: 'Ya existe ese puesto en el departamento seleccionado' });
+    }
+    console.error(err);
+    res.status(500).json({ mensaje: 'Error al crear el puesto' });
+  }
+});
+
+router.put('/:id', verificarToken, async (req, res) => {
+  try {
+    const { nombre, descripcion, departamentoId } = req.body;
+    if (!nombre || !nombre.trim() || !departamentoId) {
+      return res.status(400).json({ mensaje: 'Nombre y departamento son obligatorios' });
+    }
+
+    await puestoModel.actualizar(req.params.id, nombre.trim(), descripcion, departamentoId);
+    res.json({ mensaje: 'Puesto actualizado correctamente' });
+  } catch (err) {
+    if (err.code === 'ER_DUP_ENTRY') {
+      return res.status(409).json({ mensaje: 'Ya existe ese puesto en el departamento seleccionado' });
+    }
+    console.error(err);
+    res.status(500).json({ mensaje: 'Error al actualizar el puesto' });
+  }
+});
+
+router.delete('/:id', verificarToken, async (req, res) => {
+  try {
+    await puestoModel.eliminar(req.params.id);
+    res.json({ mensaje: 'Puesto eliminado correctamente' });
+  } catch (err) {
+    if (err.code === 'ER_ROW_IS_REFERENCED_2') {
+      return res.status(409).json({
+        mensaje: 'No se puede eliminar: este puesto tiene empleados asociados'
+      });
+    }
+    console.error(err);
+    res.status(500).json({ mensaje: 'Error al eliminar el puesto' });
+  }
+});
+
+module.exports = router;

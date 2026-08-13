@@ -1,0 +1,92 @@
+const pool = require('../db');
+
+async function listarTodos() {
+  const [rows] = await pool.query(
+    `SELECT e.id, e.codigo, e.nombre_completo, e.identidad, e.correo, e.telefono,
+            e.fecha_nacimiento, e.genero, e.estado_civil, e.fecha_ingreso,
+            e.direccion, e.activo, e.creado_en,
+            e.departamento_id, d.nombre AS departamento_nombre,
+            e.puesto_id, p.nombre AS puesto_nombre
+     FROM empleados e
+     JOIN departamentos d ON d.id = e.departamento_id
+     JOIN puestos p ON p.id = e.puesto_id
+     ORDER BY e.creado_en DESC`
+  );
+  return rows;
+}
+
+async function buscarPorId(id) {
+  const [rows] = await pool.query(
+    `SELECT e.id, e.codigo, e.nombre_completo, e.identidad, e.correo, e.telefono,
+            e.fecha_nacimiento, e.genero, e.estado_civil, e.fecha_ingreso,
+            e.direccion, e.activo, e.creado_en,
+            e.departamento_id, d.nombre AS departamento_nombre,
+            e.puesto_id, p.nombre AS puesto_nombre
+     FROM empleados e
+     JOIN departamentos d ON d.id = e.departamento_id
+     JOIN puestos p ON p.id = e.puesto_id
+     WHERE e.id = ?`,
+    [id]
+  );
+  return rows[0];
+}
+
+async function buscarPorCodigo(codigo) {
+  const [rows] = await pool.query('SELECT id FROM empleados WHERE codigo = ?', [codigo]);
+  return rows[0];
+}
+
+async function buscarPorIdentidad(identidad) {
+  const [rows] = await pool.query('SELECT id FROM empleados WHERE identidad = ?', [identidad]);
+  return rows[0];
+}
+
+async function crear(datos) {
+  const [result] = await pool.query(
+    `INSERT INTO empleados
+      (codigo, nombre_completo, identidad, correo, telefono, fecha_nacimiento,
+       genero, estado_civil, departamento_id, puesto_id, fecha_ingreso, direccion, activo)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
+    [
+      datos.codigo, datos.nombreCompleto, datos.identidad, datos.correo || null, datos.telefono || null,
+      datos.fechaNacimiento || null, datos.genero, datos.estadoCivil,
+      datos.departamentoId, datos.puestoId, datos.fechaIngreso, datos.direccion || null
+    ]
+  );
+  return result.insertId;
+}
+
+async function actualizar(id, datos) {
+  await pool.query(
+    `UPDATE empleados SET
+      codigo = ?, nombre_completo = ?, identidad = ?, correo = ?, telefono = ?,
+      fecha_nacimiento = ?, genero = ?, estado_civil = ?, departamento_id = ?,
+      puesto_id = ?, fecha_ingreso = ?, direccion = ?
+     WHERE id = ?`,
+    [
+      datos.codigo, datos.nombreCompleto, datos.identidad, datos.correo || null, datos.telefono || null,
+      datos.fechaNacimiento || null, datos.genero, datos.estadoCivil,
+      datos.departamentoId, datos.puestoId, datos.fechaIngreso, datos.direccion || null,
+      id
+    ]
+  );
+}
+
+async function actualizarEstado(id, activo) {
+  await pool.query('UPDATE empleados SET activo = ? WHERE id = ?', [activo, id]);
+}
+
+async function eliminar(id) {
+  await pool.query('DELETE FROM empleados WHERE id = ?', [id]);
+}
+
+module.exports = {
+  listarTodos,
+  buscarPorId,
+  buscarPorCodigo,
+  buscarPorIdentidad,
+  crear,
+  actualizar,
+  actualizarEstado,
+  eliminar
+};

@@ -1,0 +1,60 @@
+const pool = require('../db');
+
+async function listarTodos() {
+  const [rows] = await pool.query(
+    `SELECT p.id, p.nombre, p.descripcion, p.creado_en,
+            p.departamento_id, d.nombre AS departamento_nombre
+     FROM puestos p
+     JOIN departamentos d ON d.id = p.departamento_id
+     ORDER BY d.nombre, p.nombre`
+  );
+  return rows;
+}
+
+async function listarPorDepartamento(departamentoId) {
+  const [rows] = await pool.query(
+    'SELECT id, nombre, descripcion, departamento_id FROM puestos WHERE departamento_id = ? ORDER BY nombre',
+    [departamentoId]
+  );
+  return rows;
+}
+
+async function buscarPorId(id) {
+  const [rows] = await pool.query(
+    `SELECT p.id, p.nombre, p.descripcion, p.creado_en,
+            p.departamento_id, d.nombre AS departamento_nombre
+     FROM puestos p
+     JOIN departamentos d ON d.id = p.departamento_id
+     WHERE p.id = ?`,
+    [id]
+  );
+  return rows[0];
+}
+
+async function crear(nombre, descripcion, departamentoId) {
+  const [result] = await pool.query(
+    'INSERT INTO puestos (nombre, descripcion, departamento_id) VALUES (?, ?, ?)',
+    [nombre, descripcion || null, departamentoId]
+  );
+  return result.insertId;
+}
+
+async function actualizar(id, nombre, descripcion, departamentoId) {
+  await pool.query(
+    'UPDATE puestos SET nombre = ?, descripcion = ?, departamento_id = ? WHERE id = ?',
+    [nombre, descripcion || null, departamentoId, id]
+  );
+}
+
+async function eliminar(id) {
+  await pool.query('DELETE FROM puestos WHERE id = ?', [id]);
+}
+
+module.exports = {
+  listarTodos,
+  listarPorDepartamento,
+  buscarPorId,
+  crear,
+  actualizar,
+  eliminar
+};
