@@ -1,0 +1,159 @@
+const pool = require('../db');
+
+async function crear(datos) {
+  const [result] = await pool.query(
+    `INSERT INTO incapacidades
+      (empleado_id, tipo_incapacidad, numero_incapacidad, fecha_inicio, fecha_fin,
+       diagnostico, archivo_nombre, archivo_ruta, archivo_mime, creado_por_usuario_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
+      datos.empleadoId, datos.tipoIncapacidad, datos.numeroIncapacidad,
+      datos.fechaInicio, datos.fechaFin, datos.diagnostico,
+      datos.archivoNombre, datos.archivoRuta, datos.archivoMime,
+      datos.creadoPorUsuarioId
+    ]
+  );
+  return result.insertId;
+}
+
+async function listarTodas() {
+  const [rows] = await pool.query(
+    `SELECT i.*, e.nombre_completo, e.codigo, d.nombre AS departamento_nombre,
+            d.id AS departamento_id, p.nombre AS puesto_nombre
+     FROM incapacidades i
+     JOIN empleados e ON e.id = i.empleado_id
+     JOIN departamentos d ON d.id = e.departamento_id
+     JOIN puestos p ON p.id = e.puesto_id
+     ORDER BY i.creado_en DESC`
+  );
+  return rows;
+}
+
+// Incapacidades de los empleados que pertenecen a alguno de estos departamentos.
+// Se usa para que un "Jefe de área" solo vea las de su equipo.
+async function listarPorDepartamentos(departamentoIds) {
+  if (!departamentoIds || departamentoIds.length === 0) return [];
+
+  const [rows] = await pool.query(
+    `SELECT i.*, e.nombre_completo, e.codigo, d.nombre AS departamento_nombre,
+            d.id AS departamento_id, p.nombre AS puesto_nombre
+     FROM incapacidades i
+     JOIN empleados e ON e.id = i.empleado_id
+     JOIN departamentos d ON d.id = e.departamento_id
+     JOIN puestos p ON p.id = e.puesto_id
+     WHERE e.departamento_id IN (?)
+     ORDER BY i.creado_en DESC`,
+    [departamentoIds]
+  );
+  return rows;
+}
+
+async function listarPorEmpleado(empleadoId) {
+  const [rows] = await pool.query(
+    `SELECT i.*, e.nombre_completo, e.codigo, d.nombre AS departamento_nombre, p.nombre AS puesto_nombre
+     FROM incapacidades i
+     JOIN empleados e ON e.id = i.empleado_id
+     JOIN departamentos d ON d.id = e.departamento_id
+     JOIN puestos p ON p.id = e.puesto_id
+     WHERE i.empleado_id = ?
+     ORDER BY i.creado_en DESC`,
+    [empleadoId]
+  );
+  return rows;
+}
+
+async function buscarPorId(id) {
+  const [rows] = await pool.query(
+    `SELECT i.*, e.nombre_completo, e.codigo, e.departamento_id, d.nombre AS departamento_nombre, p.nombre AS puesto_nombre
+     FROM incapacidades i
+     JOIN empleados e ON e.id = i.empleado_id
+     JOIN departamentos d ON d.id = e.departamento_id
+     JOIN puestos p ON p.id = e.puesto_id
+     WHERE i.id = ?`,
+    [id]
+  );
+  return rows[0];
+}
+
+async function actualizarEstado(id, estado, revisadoPorUsuarioId, comentario) {
+  await pool.query(
+    `UPDATE incapacidades
+     SET estado = ?, revisado_por_usuario_id = ?, fecha_revision = NOW(), comentario_revision = ?
+     WHERE id = ?`,
+    [estado, revisadoPorUsuarioId, comentario || null, id]
+  );
+}
+
+async function actualizar(id, datos) {
+  // Si viene un archivo nuevo, se reemplazan también las 3 columnas del archivo.
+  if (datos.archivoRuta) {
+    await pool.query(
+      `UPDATE incapacidades
+       SET tipo_incapacidad = ?, numero_incapacidad = ?, fecha_inicio = ?, fecha_fin = ?,
+           diagnostico = ?, archivo_nombre = ?, archivo_ruta = ?, archivo_mime = ?
+       WHERE id = ?`,
+      [
+        datos.tipoIncapacidad, datos.numeroIncapacidad, datos.fechaInicio, datos.fechaFin,
+        datos.diagnostico, datos.archivoNombre, datos.archivoRuta, datos.archivoMime, id
+      ]
+    );
+  } else {
+    await pool.query(
+      `UPDATE incapacidades
+       SET tipo_incapacidad = ?, numero_incapacidad = ?, fecha_inicio = ?, fecha_fin = ?, diagnostico = ?
+       WHERE id = ?`,
+      [datos.tipoIncapacidad, datos.numeroIncapacidad, datos.fechaInicio, datos.fechaFin, datos.diagnostico, id]
+    );
+  }
+}
+
+async function eliminar(id) {
+  await pool.query('DELETE FROM incapacidades WHERE id = ?', [id]);
+}
+
+// Correo del empleado (a través de su usuario vinculado, si existe)
+async function obtenerCorreoUsuarioDelEmpleado(empleadoId) {
+  const [rows] = await pool.query(
+    'SELECT email FROM usuarios WHERE empleado_id = ?',
+    [empleadoId]
+  );
+  return rows[0]?.email || null;
+}
+
+// Correo del jefe del departamento de un empleado
+async function obtenerCorreoJefeDeEmpleado(empleadoId) {
+  const [rows] = await pool.query(
+    `SELECT uj.email
+     FROM empleados e
+     JOIN departamentos d ON d.id = e.departamento_id
+     JOIN usuarios uj ON uj.id = d.jefe_usuario_id
+     WHERE e.id = ?`,
+    [empleadoId]
+  );
+  return rows[0]?.email || null;
+}
+
+// Correos de todos los usuarios con rol RRHH
+async function obtenerCorreosRRHH() {
+  const [rows] = await pool.query(
+    `SELECT u.email
+     FROM usuarios u
+     JOIN roles r ON r.id = u.rol_id
+     WHERE r.nombre = 'RRHH' AND u.activo = 1`
+  );
+  return rows.map(r => r.email);
+}
+
+module.exports = {
+  crear,
+  listarTodas,
+  listarPorDepartamentos,
+  listarPorEmpleado,
+  buscarPorId,
+  actualizarEstado,
+  actualizar,
+  eliminar,
+  obtenerCorreoUsuarioDelEmpleado,
+  obtenerCorreoJefeDeEmpleado,
+  obtenerCorreosRRHH
+};

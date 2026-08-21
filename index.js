@@ -12,6 +12,7 @@ const departamentosRoutes = require('./routes/departamentos.routes');
 const puestosRoutes = require('./routes/puestos.routes');
 const empleadosRoutes = require('./routes/empleado.routes');
 const solicitudesPermisoRoutes = require('./routes/solicitudesPermiso.routes');
+const incapacidadesRoutes = require('./routes/incapacidades.routes');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -43,6 +44,8 @@ app.use('/api/empleados', empleadosRoutes);
 // ==== Solicitud de Permiso ====
 app.use('/api/solicitudes-permiso', solicitudesPermisoRoutes);
 
+// ==== Incapacidades ====
+app.use('/api/incapacidades', incapacidadesRoutes);
 
 // ==== Inicio del servidor ====
 app.listen(PORT, () => {
