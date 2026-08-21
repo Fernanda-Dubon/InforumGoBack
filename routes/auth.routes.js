@@ -30,7 +30,13 @@ router.post('/login', async (req, res) => {
     const permisos = await obtenerPermisosPorRol(usuario.rol_id);
 
     const token = jwt.sign(
-      { id: usuario.id, email: usuario.email, rolId: usuario.rol_id },
+      {
+        id: usuario.id,
+        email: usuario.email,
+        rolId: usuario.rol_id,
+        rolNombre: usuario.rol_nombre,
+        permisos
+      },
       process.env.JWT_SECRET,
       { expiresIn: process.env.JWT_EXPIRES_IN }
     );

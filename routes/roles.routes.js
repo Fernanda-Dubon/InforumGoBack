@@ -1,11 +1,12 @@
 const express = require('express');
 const verificarToken = require('../middleware/verificarToken');
+const requierePermiso = require('../middleware/requierePermiso');
 const rolModel = require('../models/rol.model');
 
 const router = express.Router();
 
 // GET /api/roles -> listado (tabla principal, imagen 2)
-router.get('/', verificarToken, async (req, res) => {
+router.get('/', verificarToken, requierePermiso('roles.ver'), async (req, res) => {
   try {
     const roles = await rolModel.listarTodos();
     res.json(roles);
@@ -16,7 +17,7 @@ router.get('/', verificarToken, async (req, res) => {
 });
 
 // GET /api/roles/:id -> detalle con permisos (vista "Ver rol", imagen 3)
-router.get('/:id', verificarToken, async (req, res) => {
+router.get('/:id', verificarToken, requierePermiso('roles.ver'), async (req, res) => {
   try {
     const rol = await rolModel.buscarPorId(req.params.id);
     if (!rol) return res.status(404).json({ mensaje: 'Rol no encontrado' });
@@ -28,7 +29,7 @@ router.get('/:id', verificarToken, async (req, res) => {
 });
 
 // POST /api/roles -> crear (imagen 1)
-router.post('/', verificarToken, async (req, res) => {
+router.post('/', verificarToken, requierePermiso('roles.crear'), async (req, res) => {
   try {
     const { nombre, descripcion, permisoIds } = req.body;
 
@@ -48,7 +49,7 @@ router.post('/', verificarToken, async (req, res) => {
 });
 
 // PUT /api/roles/:id -> editar (imagen 4)
-router.put('/:id', verificarToken, async (req, res) => {
+router.put('/:id', verificarToken, requierePermiso('roles.editar'), async (req, res) => {
   try {
     const { nombre, descripcion, permisoIds } = req.body;
 
@@ -68,7 +69,7 @@ router.put('/:id', verificarToken, async (req, res) => {
 });
 
 // DELETE /api/roles/:id
-router.delete('/:id', verificarToken, async (req, res) => {
+router.delete('/:id', verificarToken, requierePermiso('roles.eliminar'), async (req, res) => {
   try {
     await rolModel.eliminar(req.params.id);
     res.json({ mensaje: 'Rol eliminado correctamente' });

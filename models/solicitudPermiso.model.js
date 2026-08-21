@@ -1,0 +1,138 @@
+const pool = require('../db');
+
+async function crear(datos) {
+  const [result] = await pool.query(
+    `INSERT INTO solicitudes_permiso
+      (empleado_id, fecha_inicio, fecha_fin, horario, motivo, creado_por_usuario_id)
+     VALUES (?, ?, ?, ?, ?, ?)`,
+    [datos.empleadoId, datos.fechaInicio, datos.fechaFin, datos.horario, datos.motivo, datos.creadoPorUsuarioId]
+  );
+  return result.insertId;
+}
+
+async function listarTodas() {
+  const [rows] = await pool.query(
+    `SELECT s.*, e.nombre_completo, e.codigo, d.nombre AS departamento_nombre,
+            d.id AS departamento_id, p.nombre AS puesto_nombre
+     FROM solicitudes_permiso s
+     JOIN empleados e ON e.id = s.empleado_id
+     JOIN departamentos d ON d.id = e.departamento_id
+     JOIN puestos p ON p.id = e.puesto_id
+     ORDER BY s.creado_en DESC`
+  );
+  return rows;
+}
+
+// Solicitudes de los empleados que pertenecen a alguno de estos departamentos.
+// Se usa para que un "Jefe de área" solo vea las solicitudes de su equipo.
+async function listarPorDepartamentos(departamentoIds) {
+  if (!departamentoIds || departamentoIds.length === 0) return [];
+
+  const [rows] = await pool.query(
+    `SELECT s.*, e.nombre_completo, e.codigo, d.nombre AS departamento_nombre,
+            d.id AS departamento_id, p.nombre AS puesto_nombre
+     FROM solicitudes_permiso s
+     JOIN empleados e ON e.id = s.empleado_id
+     JOIN departamentos d ON d.id = e.departamento_id
+     JOIN puestos p ON p.id = e.puesto_id
+     WHERE e.departamento_id IN (?)
+     ORDER BY s.creado_en DESC`,
+    [departamentoIds]
+  );
+  return rows;
+}
+
+async function listarPorEmpleado(empleadoId) {
+  const [rows] = await pool.query(
+    `SELECT s.*, e.nombre_completo, e.codigo, d.nombre AS departamento_nombre, p.nombre AS puesto_nombre
+     FROM solicitudes_permiso s
+     JOIN empleados e ON e.id = s.empleado_id
+     JOIN departamentos d ON d.id = e.departamento_id
+     JOIN puestos p ON p.id = e.puesto_id
+     WHERE s.empleado_id = ?
+     ORDER BY s.creado_en DESC`,
+    [empleadoId]
+  );
+  return rows;
+}
+
+async function buscarPorId(id) {
+  const [rows] = await pool.query(
+    `SELECT s.*, e.nombre_completo, e.codigo, e.departamento_id, d.nombre AS departamento_nombre, p.nombre AS puesto_nombre
+     FROM solicitudes_permiso s
+     JOIN empleados e ON e.id = s.empleado_id
+     JOIN departamentos d ON d.id = e.departamento_id
+     JOIN puestos p ON p.id = e.puesto_id
+     WHERE s.id = ?`,
+    [id]
+  );
+  return rows[0];
+}
+
+async function actualizarEstado(id, estado, revisadoPorUsuarioId, comentario) {
+  await pool.query(
+    `UPDATE solicitudes_permiso
+     SET estado = ?, revisado_por_usuario_id = ?, fecha_revision = NOW(), comentario_revision = ?
+     WHERE id = ?`,
+    [estado, revisadoPorUsuarioId, comentario || null, id]
+  );
+}
+
+// Correo del empleado (a través de su usuario vinculado, si existe)
+async function obtenerCorreoUsuarioDelEmpleado(empleadoId) {
+  const [rows] = await pool.query(
+    'SELECT email FROM usuarios WHERE empleado_id = ?',
+    [empleadoId]
+  );
+  return rows[0]?.email || null;
+}
+
+// Correo del jefe del departamento de un empleado
+async function obtenerCorreoJefeDeEmpleado(empleadoId) {
+  const [rows] = await pool.query(
+    `SELECT uj.email
+     FROM empleados e
+     JOIN departamentos d ON d.id = e.departamento_id
+     JOIN usuarios uj ON uj.id = d.jefe_usuario_id
+     WHERE e.id = ?`,
+    [empleadoId]
+  );
+  return rows[0]?.email || null;
+}
+
+// Correos de todos los usuarios con rol RRHH
+async function obtenerCorreosRRHH() {
+  const [rows] = await pool.query(
+    `SELECT u.email
+     FROM usuarios u
+     JOIN roles r ON r.id = u.rol_id
+     WHERE r.nombre = 'RRHH' AND u.activo = 1`
+  );
+  return rows.map(r => r.email);
+}
+async function actualizar(id, datos) {
+  await pool.query(
+    `UPDATE solicitudes_permiso
+     SET fecha_inicio = ?, fecha_fin = ?, horario = ?, motivo = ?
+     WHERE id = ?`,
+    [datos.fechaInicio, datos.fechaFin, datos.horario, datos.motivo, id]
+  );
+}
+
+async function eliminar(id) {
+  await pool.query('DELETE FROM solicitudes_permiso WHERE id = ?', [id]);
+}
+
+module.exports = {
+  crear,
+  listarTodas,
+  listarPorDepartamentos,
+  listarPorEmpleado,
+  buscarPorId,
+  actualizarEstado,
+  obtenerCorreoUsuarioDelEmpleado,
+  obtenerCorreoJefeDeEmpleado,
+  obtenerCorreosRRHH,
+  actualizar,
+  eliminar
+};

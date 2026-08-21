@@ -1,10 +1,11 @@
 const express = require('express');
 const verificarToken = require('../middleware/verificarToken');
+const requierePermiso = require('../middleware/requierePermiso');
 const departamentoModel = require('../models/departamento.model');
 
 const router = express.Router();
 
-router.get('/', verificarToken, async (req, res) => {
+router.get('/', verificarToken, requierePermiso('departamentos.ver'), async (req, res) => {
   try {
     const departamentos = await departamentoModel.listarTodos();
     res.json(departamentos);
@@ -14,7 +15,18 @@ router.get('/', verificarToken, async (req, res) => {
   }
 });
 
-router.get('/:id', verificarToken, async (req, res) => {
+// GET /api/departamentos/jefes-disponibles
+router.get('/jefes-disponibles', verificarToken, requierePermiso('departamentos.ver'), async (req, res) => {
+  try {
+    const jefes = await departamentoModel.listarPosiblesJefes();
+    res.json(jefes);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ mensaje: 'Error al obtener jefes disponibles' });
+  }
+});
+
+router.get('/:id', verificarToken, requierePermiso('departamentos.ver'), async (req, res) => {
   try {
     const departamento = await departamentoModel.buscarPorId(req.params.id);
     if (!departamento) return res.status(404).json({ mensaje: 'Departamento no encontrado' });
@@ -25,43 +37,37 @@ router.get('/:id', verificarToken, async (req, res) => {
   }
 });
 
-router.post('/', verificarToken, async (req, res) => {
+router.post('/', verificarToken, requierePermiso('departamentos.crear'), async (req, res) => {
   try {
-    const { nombre, descripcion } = req.body;
+    const { nombre, descripcion, jefeUsuarioId } = req.body;
     if (!nombre || !nombre.trim()) {
       return res.status(400).json({ mensaje: 'El nombre del departamento es obligatorio' });
     }
-
-    const id = await departamentoModel.crear(nombre.trim(), descripcion);
+    const id = await departamentoModel.crear(nombre.trim(), descripcion, jefeUsuarioId);
     res.status(201).json({ id, mensaje: 'Departamento creado correctamente' });
   } catch (err) {
-    if (err.code === 'ER_DUP_ENTRY') {
-      return res.status(409).json({ mensaje: 'Ya existe un departamento con ese nombre' });
-    }
+    if (err.code === 'ER_DUP_ENTRY') return res.status(409).json({ mensaje: 'Ya existe un departamento con ese nombre' });
     console.error(err);
     res.status(500).json({ mensaje: 'Error al crear el departamento' });
   }
 });
 
-router.put('/:id', verificarToken, async (req, res) => {
+router.put('/:id', verificarToken, requierePermiso('departamentos.editar'), async (req, res) => {
   try {
-    const { nombre, descripcion } = req.body;
+    const { nombre, descripcion, jefeUsuarioId } = req.body;
     if (!nombre || !nombre.trim()) {
       return res.status(400).json({ mensaje: 'El nombre del departamento es obligatorio' });
     }
-
-    await departamentoModel.actualizar(req.params.id, nombre.trim(), descripcion);
+    await departamentoModel.actualizar(req.params.id, nombre.trim(), descripcion, jefeUsuarioId);
     res.json({ mensaje: 'Departamento actualizado correctamente' });
   } catch (err) {
-    if (err.code === 'ER_DUP_ENTRY') {
-      return res.status(409).json({ mensaje: 'Ya existe un departamento con ese nombre' });
-    }
+    if (err.code === 'ER_DUP_ENTRY') return res.status(409).json({ mensaje: 'Ya existe un departamento con ese nombre' });
     console.error(err);
     res.status(500).json({ mensaje: 'Error al actualizar el departamento' });
   }
 });
 
-router.delete('/:id', verificarToken, async (req, res) => {
+router.delete('/:id', verificarToken, requierePermiso('departamentos.eliminar'), async (req, res) => {
   try {
     await departamentoModel.eliminar(req.params.id);
     res.json({ mensaje: 'Departamento eliminado correctamente' });

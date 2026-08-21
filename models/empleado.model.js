@@ -80,6 +80,18 @@ async function eliminar(id) {
   await pool.query('DELETE FROM empleados WHERE id = ?', [id]);
 }
 
+async function listarDisponibles(usuarioIdActual) {
+  const [rows] = await pool.query(
+    `SELECT e.id, e.nombre_completo, e.codigo
+     FROM empleados e
+     LEFT JOIN usuarios u ON u.empleado_id = e.id
+     WHERE u.id IS NULL OR u.id = ?
+     ORDER BY e.nombre_completo`,
+    [usuarioIdActual || 0]
+  );
+  return rows;
+}
+
 module.exports = {
   listarTodos,
   buscarPorId,
@@ -88,5 +100,6 @@ module.exports = {
   crear,
   actualizar,
   actualizarEstado,
-  eliminar
+  eliminar,
+  listarDisponibles
 };

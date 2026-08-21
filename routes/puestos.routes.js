@@ -1,10 +1,11 @@
 const express = require('express');
 const verificarToken = require('../middleware/verificarToken');
+const requierePermiso = require('../middleware/requierePermiso');
 const puestoModel = require('../models/puesto.model');
 
 const router = express.Router();
 
-router.get('/', verificarToken, async (req, res) => {
+router.get('/', verificarToken, requierePermiso('puestos.ver'), async (req, res) => {
   try {
     const { departamentoId } = req.query;
     const puestos = departamentoId
@@ -17,7 +18,7 @@ router.get('/', verificarToken, async (req, res) => {
   }
 });
 
-router.get('/:id', verificarToken, async (req, res) => {
+router.get('/:id', verificarToken, requierePermiso('puestos.ver'), async (req, res) => {
   try {
     const puesto = await puestoModel.buscarPorId(req.params.id);
     if (!puesto) return res.status(404).json({ mensaje: 'Puesto no encontrado' });
@@ -28,7 +29,7 @@ router.get('/:id', verificarToken, async (req, res) => {
   }
 });
 
-router.post('/', verificarToken, async (req, res) => {
+router.post('/', verificarToken, requierePermiso('puestos.crear'), async (req, res) => {
   try {
     const { nombre, descripcion, departamentoId } = req.body;
     if (!nombre || !nombre.trim() || !departamentoId) {
@@ -46,7 +47,7 @@ router.post('/', verificarToken, async (req, res) => {
   }
 });
 
-router.put('/:id', verificarToken, async (req, res) => {
+router.put('/:id', verificarToken, requierePermiso('puestos.editar'), async (req, res) => {
   try {
     const { nombre, descripcion, departamentoId } = req.body;
     if (!nombre || !nombre.trim() || !departamentoId) {
@@ -64,7 +65,7 @@ router.put('/:id', verificarToken, async (req, res) => {
   }
 });
 
-router.delete('/:id', verificarToken, async (req, res) => {
+router.delete('/:id', verificarToken, requierePermiso('puestos.eliminar'), async (req, res) => {
   try {
     await puestoModel.eliminar(req.params.id);
     res.json({ mensaje: 'Puesto eliminado correctamente' });

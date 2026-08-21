@@ -1,12 +1,13 @@
 const express = require('express');
 const bcrypt = require('bcrypt');
 const verificarToken = require('../middleware/verificarToken');
+const requierePermiso = require('../middleware/requierePermiso');
 const usuarioModel = require('../models/usuario.model');
 
 const router = express.Router();
 
 // GET /api/usuarios
-router.get('/', verificarToken, async (req, res) => {
+router.get('/', verificarToken, requierePermiso('usuarios.ver'), async (req, res) => {
   try {
     const usuarios = await usuarioModel.listarTodos();
     res.json(usuarios);
@@ -17,7 +18,7 @@ router.get('/', verificarToken, async (req, res) => {
 });
 
 // GET /api/usuarios/:id
-router.get('/:id', verificarToken, async (req, res) => {
+router.get('/:id', verificarToken, requierePermiso('usuarios.ver'), async (req, res) => {
   try {
     const usuario = await usuarioModel.buscarPorId(req.params.id);
     if (!usuario) return res.status(404).json({ mensaje: 'Usuario no encontrado' });
@@ -29,9 +30,9 @@ router.get('/:id', verificarToken, async (req, res) => {
 });
 
 // POST /api/usuarios -> crear
-router.post('/', verificarToken, async (req, res) => {
+router.post('/', verificarToken, requierePermiso('usuarios.crear'), async (req, res) => {
   try {
-    const { nombre, email, password, rolId } = req.body;
+    const { nombre, email, password, rolId, empleadoId } = req.body;
 
     if (!nombre || !email || !password || !rolId) {
       return res.status(400).json({ mensaje: 'Nombre, email, contraseña y rol son obligatorios' });
@@ -47,8 +48,7 @@ router.post('/', verificarToken, async (req, res) => {
     }
 
     const passwordHash = await bcrypt.hash(password, 10);
-    const id = await usuarioModel.crear(nombre.trim(), email.trim().toLowerCase(), passwordHash, rolId);
-
+    const id = await usuarioModel.crear(nombre.trim(), email.trim().toLowerCase(), passwordHash, rolId, empleadoId);
     res.status(201).json({ id, mensaje: 'Usuario creado correctamente' });
   } catch (err) {
     console.error(err);
@@ -57,15 +57,15 @@ router.post('/', verificarToken, async (req, res) => {
 });
 
 // PUT /api/usuarios/:id -> editar datos (sin contraseña)
-router.put('/:id', verificarToken, async (req, res) => {
+router.put('/:id', verificarToken, requierePermiso('usuarios.editar'), async (req, res) => {
   try {
-    const { nombre, email, rolId } = req.body;
+    const { nombre, email, rolId, empleadoId } = req.body;
 
     if (!nombre || !email || !rolId) {
       return res.status(400).json({ mensaje: 'Nombre, email y rol son obligatorios' });
     }
 
-    await usuarioModel.actualizar(req.params.id, nombre.trim(), email.trim().toLowerCase(), rolId);
+    await usuarioModel.actualizar(req.params.id, nombre.trim(), email.trim().toLowerCase(), rolId, empleadoId);
     res.json({ mensaje: 'Usuario actualizado correctamente' });
   } catch (err) {
     if (err.code === 'ER_DUP_ENTRY') {
@@ -77,8 +77,18 @@ router.put('/:id', verificarToken, async (req, res) => {
 });
 
 // PUT /api/usuarios/:id/password -> cambiar contraseña
+// Cualquier usuario autenticado puede cambiar SU PROPIA contraseña (todos los
+// roles tienen "Cambiar contraseña" según el documento del proyecto).
+// Para cambiar la contraseña de OTRO usuario hace falta el permiso usuarios.editar.
 router.put('/:id/password', verificarToken, async (req, res) => {
   try {
+    const esPropiaCuenta = Number(req.params.id) === Number(req.usuario.id);
+    const tienePermisoEditar = (req.usuario.permisos || []).includes('usuarios.editar');
+
+    if (!esPropiaCuenta && !tienePermisoEditar) {
+      return res.status(403).json({ mensaje: 'No tienes permiso para cambiar la contraseña de otro usuario' });
+    }
+
     const { password } = req.body;
 
     if (!password || password.length < 8) {
@@ -95,7 +105,7 @@ router.put('/:id/password', verificarToken, async (req, res) => {
 });
 
 // PUT /api/usuarios/:id/estado -> activar/inactivar
-router.put('/:id/estado', verificarToken, async (req, res) => {
+router.put('/:id/estado', verificarToken, requierePermiso(req => req.body.activo ? 'usuarios.activar' : 'usuarios.inactivar'), async (req, res) => {
   try {
     const { activo } = req.body; // true o false
 
@@ -112,7 +122,7 @@ router.put('/:id/estado', verificarToken, async (req, res) => {
 });
 
 // DELETE /api/usuarios/:id
-router.delete('/:id', verificarToken, async (req, res) => {
+router.delete('/:id', verificarToken, requierePermiso('usuarios.eliminar'), async (req, res) => {
   try {
     await usuarioModel.eliminar(req.params.id);
     res.json({ mensaje: 'Usuario eliminado correctamente' });

@@ -1,16 +1,16 @@
 const express = require('express');
 const verificarToken = require('../middleware/verificarToken');
+const requierePermiso = require('../middleware/requierePermiso');
 const permisoModel = require('../models/permiso.model');
 
 const router = express.Router();
 
 // GET /api/permisos -> catálogo completo, agrupado por módulo
-router.get('/', verificarToken, async (req, res) => {
+// (se usa para pintar los checkboxes al crear/editar un rol)
+router.get('/', verificarToken, requierePermiso('roles.ver'), async (req, res) => {
   try {
     const permisos = await permisoModel.listarTodos();
 
-    // Agrupamos por "modulo" para que el frontend pinte
-    // directamente las tarjetas (Pedidos, Combinaciones, etc.)
     const agrupados = {};
     for (const p of permisos) {
       if (!agrupados[p.modulo]) agrupados[p.modulo] = [];

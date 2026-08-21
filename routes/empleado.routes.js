@@ -1,5 +1,6 @@
 const express = require('express');
 const verificarToken = require('../middleware/verificarToken');
+const requierePermiso = require('../middleware/requierePermiso');
 const empleadoModel = require('../models/empleado.model');
 
 const router = express.Router();
@@ -17,7 +18,7 @@ function validarCamposObligatorios(body) {
 }
 
 // GET /api/empleados
-router.get('/', verificarToken, async (req, res) => {
+router.get('/', verificarToken, requierePermiso('empleados.ver'), async (req, res) => {
   try {
     const empleados = await empleadoModel.listarTodos();
     res.json(empleados);
@@ -27,8 +28,22 @@ router.get('/', verificarToken, async (req, res) => {
   }
 });
 
+// GET /api/empleados/disponibles?usuarioId=5
+// Se usa para armar el formulario de "crear/editar usuario" (asignar empleado a un usuario),
+// así que solo requiere estar autenticado, no el permiso de ver el módulo de empleados completo.
+router.get('/disponibles', verificarToken, async (req, res) => {
+  try {
+    const usuarioId = req.query.usuarioId ? Number(req.query.usuarioId) : null;
+    const empleados = await empleadoModel.listarDisponibles(usuarioId);
+    res.json(empleados);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ mensaje: 'Error al obtener empleados disponibles' });
+  }
+});
+
 // GET /api/empleados/:id
-router.get('/:id', verificarToken, async (req, res) => {
+router.get('/:id', verificarToken, requierePermiso('empleados.ver'), async (req, res) => {
   try {
     const empleado = await empleadoModel.buscarPorId(req.params.id);
     if (!empleado) return res.status(404).json({ mensaje: 'Empleado no encontrado' });
@@ -40,7 +55,7 @@ router.get('/:id', verificarToken, async (req, res) => {
 });
 
 // POST /api/empleados
-router.post('/', verificarToken, async (req, res) => {
+router.post('/', verificarToken, requierePermiso('empleados.crear'), async (req, res) => {
   try {
     const campoFaltante = validarCamposObligatorios(req.body);
     if (campoFaltante) {
@@ -66,7 +81,7 @@ router.post('/', verificarToken, async (req, res) => {
 });
 
 // PUT /api/empleados/:id
-router.put('/:id', verificarToken, async (req, res) => {
+router.put('/:id', verificarToken, requierePermiso('empleados.editar'), async (req, res) => {
   try {
     const campoFaltante = validarCamposObligatorios(req.body);
     if (campoFaltante) {
@@ -85,7 +100,7 @@ router.put('/:id', verificarToken, async (req, res) => {
 });
 
 // PUT /api/empleados/:id/estado -> activar/inactivar
-router.put('/:id/estado', verificarToken, async (req, res) => {
+router.put('/:id/estado', verificarToken, requierePermiso(req => req.body.activo ? 'empleados.activar' : 'empleados.inactivar'), async (req, res) => {
   try {
     const { activo } = req.body;
     if (typeof activo !== 'boolean') {
@@ -101,7 +116,7 @@ router.put('/:id/estado', verificarToken, async (req, res) => {
 });
 
 // DELETE /api/empleados/:id
-router.delete('/:id', verificarToken, async (req, res) => {
+router.delete('/:id', verificarToken, requierePermiso('empleados.eliminar'), async (req, res) => {
   try {
     await empleadoModel.eliminar(req.params.id);
     res.json({ mensaje: 'Empleado eliminado correctamente' });
