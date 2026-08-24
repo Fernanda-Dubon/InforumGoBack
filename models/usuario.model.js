@@ -68,6 +68,33 @@ async function eliminar(id) {
   await pool.query('DELETE FROM usuarios WHERE id = ?', [id]);
 }
 
+// Todo lo que necesita la pantalla "Mi Perfil": datos del usuario, su rol,
+// y los datos del empleado vinculado (si tiene uno), en una sola consulta.
+async function obtenerMiPerfil(usuarioId) {
+  const [rows] = await pool.query(
+    `SELECT u.id, u.nombre, u.email, u.foto_perfil, u.creado_en,
+            r.nombre AS rol_nombre,
+            e.id AS empleado_id, e.codigo AS empleado_codigo, e.nombre_completo AS empleado_nombre,
+            d.nombre AS departamento_nombre, p.nombre AS puesto_nombre
+     FROM usuarios u
+     LEFT JOIN roles r ON r.id = u.rol_id
+     LEFT JOIN empleados e ON e.id = u.empleado_id
+     LEFT JOIN departamentos d ON d.id = e.departamento_id
+     LEFT JOIN puestos p ON p.id = e.puesto_id
+     WHERE u.id = ?`,
+    [usuarioId]
+  );
+  return rows[0];
+}
+
+async function actualizarNombre(id, nombre) {
+  await pool.query('UPDATE usuarios SET nombre = ? WHERE id = ?', [nombre, id]);
+}
+
+async function actualizarFotoPerfil(id, fotoPerfil) {
+  await pool.query('UPDATE usuarios SET foto_perfil = ? WHERE id = ?', [fotoPerfil, id]);
+}
+
 //Función para obtener los permisos de rol y utilizarlos al logearse
 async function obtenerPermisosPorRol(rolId) {
   if (!rolId) return [];
@@ -110,6 +137,9 @@ module.exports = {
   actualizarEstado,
   eliminar,
   obtenerPermisosPorRol,
-  obtenerEmpleadoDeUsuario
+  obtenerEmpleadoDeUsuario,
+  obtenerMiPerfil,
+  actualizarNombre,
+  actualizarFotoPerfil
 };
 

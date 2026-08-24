@@ -1,6 +1,7 @@
 require('dotenv').config();
 
 const express = require('express');
+const path = require('path');
 const cors = require('cors');
 
 // ==== Rutas ====
@@ -13,6 +14,7 @@ const puestosRoutes = require('./routes/puestos.routes');
 const empleadosRoutes = require('./routes/empleado.routes');
 const solicitudesPermisoRoutes = require('./routes/solicitudesPermiso.routes');
 const incapacidadesRoutes = require('./routes/incapacidades.routes');
+const perfilRoutes = require('./routes/perfil.routes');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -46,6 +48,10 @@ app.use('/api/solicitudes-permiso', solicitudesPermisoRoutes);
 
 // ==== Incapacidades ====
 app.use('/api/incapacidades', incapacidadesRoutes);
+
+// ==== Mi Perfil ====
+app.use('/api/perfil', perfilRoutes);
+app.use('/uploads/avatares', express.static(path.join(__dirname, 'uploads', 'avatares')));
 
 // ==== Inicio del servidor ====
 app.listen(PORT, () => {
