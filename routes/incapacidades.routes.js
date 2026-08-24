@@ -6,8 +6,10 @@ const requierePermiso = require('../middleware/requierePermiso');
 const uploadIncapacidad = require('../middleware/uploadIncapacidad');
 const incapacidadModel = require('../models/incapacidad.model');
 const departamentoModel = require('../models/departamento.model');
+const empleadoModel = require('../models/empleado.model');
 const { obtenerEmpleadoDeUsuario } = require('../models/usuario.model');
 const { enviarCorreo } = require('../utils/mailer');
+const { fechaEsHoyOFutura } = require('../utils/validarFechas');
 
 const router = express.Router();
 
@@ -63,6 +65,34 @@ router.get('/', verificarToken, requierePermiso('incapacidades.ver'), async (req
   } catch (err) {
     console.error(err);
     res.status(500).json({ mensaje: 'Error al obtener las incapacidades' });
+  }
+});
+
+// GET /api/incapacidades/empleado/:empleadoId -> historial de UN empleado
+// (se usa en la ficha del empleado). Debe ir ANTES de GET /:id.
+router.get('/empleado/:empleadoId', verificarToken, requierePermiso('incapacidades.ver'), async (req, res) => {
+  try {
+    const empleadoId = Number(req.params.empleadoId);
+
+    if (ROLES_VEN_TODO.includes(req.usuario.rolNombre)) {
+      return res.json(await incapacidadModel.listarPorEmpleado(empleadoId));
+    }
+
+    const miEmpleado = await obtenerEmpleadoDeUsuario(req.usuario.id);
+    if (miEmpleado && miEmpleado.id === empleadoId) {
+      return res.json(await incapacidadModel.listarPorEmpleado(empleadoId));
+    }
+
+    const idsLiderados = await departamentosLideradosPor(req.usuario.id);
+    const empleado = await empleadoModel.buscarPorId(empleadoId);
+    if (empleado && idsLiderados.includes(empleado.departamento_id)) {
+      return res.json(await incapacidadModel.listarPorEmpleado(empleadoId));
+    }
+
+    return res.status(403).json({ mensaje: 'No tienes permiso para ver el historial de este empleado' });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ mensaje: 'Error al obtener el historial de incapacidades' });
   }
 });
 
@@ -125,6 +155,16 @@ router.post('/', verificarToken, requierePermiso('incapacidades.crear'), (req, r
       if (!TIPOS_VALIDOS.includes(tipoIncapacidad)) {
         if (req.file) fs.unlink(req.file.path, () => {});
         return res.status(400).json({ mensaje: 'Tipo de incapacidad inválido' });
+      }
+
+      if (!fechaEsHoyOFutura(fechaInicio)) {
+        if (req.file) fs.unlink(req.file.path, () => {});
+        return res.status(400).json({ mensaje: 'La fecha de inicio no puede ser anterior a hoy' });
+      }
+
+      if (fechaFin < fechaInicio) {
+        if (req.file) fs.unlink(req.file.path, () => {});
+        return res.status(400).json({ mensaje: 'La fecha fin no puede ser anterior a la fecha inicio' });
       }
 
       if (!req.file) {
@@ -230,7 +270,7 @@ router.put(
   }
 );
 
-// PUT /api/incapacidades/:id -> editar (solo si sigue Pendiente y es propia, salvo Admin/RRHH). Archivo nuevo opcional.
+// PUT /api/incapacidades/:id -> editar (solo si sigue Pendiente y es propia). Archivo nuevo opcional.
 router.put('/:id', verificarToken, requierePermiso('incapacidades.editar'), (req, res) => {
   uploadIncapacidad.single('evidencia')(req, res, async (err) => {
     if (err) {
@@ -250,6 +290,16 @@ router.put('/:id', verificarToken, requierePermiso('incapacidades.editar'), (req
         return res.status(400).json({ mensaje: 'Tipo de incapacidad inválido' });
       }
 
+      if (!fechaEsHoyOFutura(fechaInicio)) {
+        if (req.file) fs.unlink(req.file.path, () => {});
+        return res.status(400).json({ mensaje: 'La fecha de inicio no puede ser anterior a hoy' });
+      }
+
+      if (fechaFin < fechaInicio) {
+        if (req.file) fs.unlink(req.file.path, () => {});
+        return res.status(400).json({ mensaje: 'La fecha fin no puede ser anterior a la fecha inicio' });
+      }
+
       const incapacidad = await incapacidadModel.buscarPorId(req.params.id);
       if (!incapacidad) {
         if (req.file) fs.unlink(req.file.path, () => {});
@@ -261,12 +311,13 @@ router.put('/:id', verificarToken, requierePermiso('incapacidades.editar'), (req
         return res.status(409).json({ mensaje: 'Solo se pueden editar incapacidades en estado Pendiente' });
       }
 
-      if (!ROLES_VEN_TODO.includes(req.usuario.rolNombre)) {
-        const empleado = await obtenerEmpleadoDeUsuario(req.usuario.id);
-        if (!empleado || empleado.id !== incapacidad.empleado_id) {
-          if (req.file) fs.unlink(req.file.path, () => {});
-          return res.status(403).json({ mensaje: 'Solo puedes editar tus propias incapacidades' });
-        }
+      // Solo el dueño de la incapacidad puede editar su contenido — ni
+      // siquiera Admin o RRHH pueden modificar los datos de la incapacidad
+      // de otra persona (sí pueden aprobarla/rechazarla o eliminarla).
+      const empleado = await obtenerEmpleadoDeUsuario(req.usuario.id);
+      if (!empleado || empleado.id !== incapacidad.empleado_id) {
+        if (req.file) fs.unlink(req.file.path, () => {});
+        return res.status(403).json({ mensaje: 'Solo puedes editar tus propias incapacidades' });
       }
 
       const archivoAnterior = incapacidad.archivo_ruta;

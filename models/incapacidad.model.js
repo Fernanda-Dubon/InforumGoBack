@@ -19,11 +19,12 @@ async function crear(datos) {
 async function listarTodas() {
   const [rows] = await pool.query(
     `SELECT i.*, e.nombre_completo, e.codigo, d.nombre AS departamento_nombre,
-            d.id AS departamento_id, p.nombre AS puesto_nombre
+            d.id AS departamento_id, p.nombre AS puesto_nombre, ur.nombre AS revisado_por_nombre
      FROM incapacidades i
      JOIN empleados e ON e.id = i.empleado_id
      JOIN departamentos d ON d.id = e.departamento_id
      JOIN puestos p ON p.id = e.puesto_id
+     LEFT JOIN usuarios ur ON ur.id = i.revisado_por_usuario_id
      ORDER BY i.creado_en DESC`
   );
   return rows;
@@ -36,11 +37,12 @@ async function listarPorDepartamentos(departamentoIds) {
 
   const [rows] = await pool.query(
     `SELECT i.*, e.nombre_completo, e.codigo, d.nombre AS departamento_nombre,
-            d.id AS departamento_id, p.nombre AS puesto_nombre
+            d.id AS departamento_id, p.nombre AS puesto_nombre, ur.nombre AS revisado_por_nombre
      FROM incapacidades i
      JOIN empleados e ON e.id = i.empleado_id
      JOIN departamentos d ON d.id = e.departamento_id
      JOIN puestos p ON p.id = e.puesto_id
+     LEFT JOIN usuarios ur ON ur.id = i.revisado_por_usuario_id
      WHERE e.departamento_id IN (?)
      ORDER BY i.creado_en DESC`,
     [departamentoIds]
@@ -50,11 +52,13 @@ async function listarPorDepartamentos(departamentoIds) {
 
 async function listarPorEmpleado(empleadoId) {
   const [rows] = await pool.query(
-    `SELECT i.*, e.nombre_completo, e.codigo, d.nombre AS departamento_nombre, p.nombre AS puesto_nombre
+    `SELECT i.*, e.nombre_completo, e.codigo, d.nombre AS departamento_nombre, p.nombre AS puesto_nombre,
+            ur.nombre AS revisado_por_nombre
      FROM incapacidades i
      JOIN empleados e ON e.id = i.empleado_id
      JOIN departamentos d ON d.id = e.departamento_id
      JOIN puestos p ON p.id = e.puesto_id
+     LEFT JOIN usuarios ur ON ur.id = i.revisado_por_usuario_id
      WHERE i.empleado_id = ?
      ORDER BY i.creado_en DESC`,
     [empleadoId]
@@ -64,11 +68,13 @@ async function listarPorEmpleado(empleadoId) {
 
 async function buscarPorId(id) {
   const [rows] = await pool.query(
-    `SELECT i.*, e.nombre_completo, e.codigo, e.departamento_id, d.nombre AS departamento_nombre, p.nombre AS puesto_nombre
+    `SELECT i.*, e.nombre_completo, e.codigo, e.departamento_id, d.nombre AS departamento_nombre, p.nombre AS puesto_nombre,
+            ur.nombre AS revisado_por_nombre
      FROM incapacidades i
      JOIN empleados e ON e.id = i.empleado_id
      JOIN departamentos d ON d.id = e.departamento_id
      JOIN puestos p ON p.id = e.puesto_id
+     LEFT JOIN usuarios ur ON ur.id = i.revisado_por_usuario_id
      WHERE i.id = ?`,
     [id]
   );
