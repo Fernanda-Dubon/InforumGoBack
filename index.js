@@ -15,6 +15,9 @@ const empleadosRoutes = require('./routes/empleado.routes');
 const solicitudesPermisoRoutes = require('./routes/solicitudesPermiso.routes');
 const incapacidadesRoutes = require('./routes/incapacidades.routes');
 const perfilRoutes = require('./routes/perfil.routes');
+const vacacionesRoutes = require('./routes/vacaciones.routes');
+const { iniciarSchedulerVacaciones } = require('./utils/vacacionesScheduler');
+const feriadosRoutes = require('./routes/feriados.routes');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -52,6 +55,13 @@ app.use('/api/incapacidades', incapacidadesRoutes);
 // ==== Mi Perfil ====
 app.use('/api/perfil', perfilRoutes);
 app.use('/uploads/avatares', express.static(path.join(__dirname, 'uploads', 'avatares')));
+
+// ==== Vacaciones ====
+app.use('/api/vacaciones', vacacionesRoutes);
+iniciarSchedulerVacaciones();
+
+// ==== Feriados ====
+app.use('/api/feriados', feriadosRoutes);
 
 // ==== Inicio del servidor ====
 app.listen(PORT, () => {

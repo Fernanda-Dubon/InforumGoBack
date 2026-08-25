@@ -49,6 +49,7 @@ router.post('/login', async (req, res) => {
         email: usuario.email,
         rolId: usuario.rol_id,
         fotoPerfil: usuario.foto_perfil,
+        rolNombre: usuario.rol_nombre,
         permisos
       }
     });
