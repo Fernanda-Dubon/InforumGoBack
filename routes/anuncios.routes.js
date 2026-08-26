@@ -113,13 +113,23 @@ router.put('/:id', verificarToken, requierePermiso('anuncios.editar'), async (re
     const anuncio = await anuncioModel.buscarPorId(req.params.id);
     if (!anuncio) return res.status(404).json({ mensaje: 'Anuncio no encontrado' });
 
-    if (!ROLES_VEN_TODO.includes(req.usuario.rolNombre)) {
-      const idsLiderados = await departamentosLideradosPor(req.usuario.id);
-      if (!anuncio.departamento_id || !idsLiderados.includes(anuncio.departamento_id)) {
-        return res.status(403).json({ mensaje: 'Solo puedes editar anuncios de tu propio departamento' });
+    if (req.usuario.rolNombre !== 'Admin') {
+      // Nadie que no sea Admin puede editar anuncios que no creó (ni RRHH, ni otro Jefe).
+      if (anuncio.creado_por_usuario_id !== req.usuario.id) {
+        return res.status(403).json({ mensaje: 'Solo puedes editar los anuncios que tú mismo creaste' });
       }
-      if (departamentoId && !idsLiderados.includes(Number(departamentoId))) {
-        return res.status(403).json({ mensaje: 'Solo puedes enviar anuncios a tu propio departamento' });
+
+      // Además, si es Jefe de área (RRHH puede enviar a cualquier departamento,
+      // así que a RRHH no le aplica este límite extra), debe seguir liderando
+      // el departamento al que va dirigido.
+      if (req.usuario.rolNombre !== 'RRHH') {
+        const idsLiderados = await departamentosLideradosPor(req.usuario.id);
+        if (!anuncio.departamento_id || !idsLiderados.includes(anuncio.departamento_id)) {
+          return res.status(403).json({ mensaje: 'Solo puedes editar anuncios de tu propio departamento' });
+        }
+        if (departamentoId && !idsLiderados.includes(Number(departamentoId))) {
+          return res.status(403).json({ mensaje: 'Solo puedes enviar anuncios a tu propio departamento' });
+        }
       }
     }
 
@@ -143,10 +153,16 @@ router.delete('/:id', verificarToken, requierePermiso('anuncios.eliminar'), asyn
     const anuncio = await anuncioModel.buscarPorId(req.params.id);
     if (!anuncio) return res.status(404).json({ mensaje: 'Anuncio no encontrado' });
 
-    if (!ROLES_VEN_TODO.includes(req.usuario.rolNombre)) {
-      const idsLiderados = await departamentosLideradosPor(req.usuario.id);
-      if (!anuncio.departamento_id || !idsLiderados.includes(anuncio.departamento_id)) {
-        return res.status(403).json({ mensaje: 'Solo puedes eliminar anuncios de tu propio departamento' });
+    if (req.usuario.rolNombre !== 'Admin') {
+      if (anuncio.creado_por_usuario_id !== req.usuario.id) {
+        return res.status(403).json({ mensaje: 'Solo puedes eliminar los anuncios que tú mismo creaste' });
+      }
+
+      if (req.usuario.rolNombre !== 'RRHH') {
+        const idsLiderados = await departamentosLideradosPor(req.usuario.id);
+        if (!anuncio.departamento_id || !idsLiderados.includes(anuncio.departamento_id)) {
+          return res.status(403).json({ mensaje: 'Solo puedes eliminar anuncios de tu propio departamento' });
+        }
       }
     }
 
