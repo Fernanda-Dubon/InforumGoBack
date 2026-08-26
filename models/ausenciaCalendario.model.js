@@ -5,7 +5,7 @@ const pool = require('../db');
 // departamentoIds = [ids...] -> filtra a esos departamentos
 async function listarEnRango(fechaInicio, fechaFin, departamentoIds = null) {
   let filtroDepto = '';
-  const params = [fechaInicio, fechaFin, fechaInicio, fechaFin, fechaInicio, fechaFin, fechaInicio, fechaFin];
+  const params = [fechaFin, fechaInicio, fechaFin, fechaInicio, fechaFin, fechaInicio, fechaFin, fechaInicio];
 
   if (departamentoIds && departamentoIds.length > 0) {
     filtroDepto = 'WHERE departamento_id IN (?)';

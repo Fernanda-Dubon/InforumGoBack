@@ -18,6 +18,9 @@ const perfilRoutes = require('./routes/perfil.routes');
 const vacacionesRoutes = require('./routes/vacaciones.routes');
 const { iniciarSchedulerVacaciones } = require('./utils/vacacionesScheduler');
 const feriadosRoutes = require('./routes/feriados.routes');
+const calendarioAusenciasRoutes = require('./routes/calendarioAusencias.routes');
+const anunciosRoutes = require('./routes/anuncios.routes');
+const { iniciarSchedulerAnuncios } = require('./utils/anunciosScheduler');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -62,6 +65,13 @@ iniciarSchedulerVacaciones();
 
 // ==== Feriados ====
 app.use('/api/feriados', feriadosRoutes);
+
+// ==== Calendario de Ausencias ====
+app.use('/api/calendario-ausencias', calendarioAusenciasRoutes);
+
+// ==== Anuncios ====
+app.use('/api/anuncios', anunciosRoutes);
+iniciarSchedulerAnuncios();
 
 // ==== Inicio del servidor ====
 app.listen(PORT, () => {
