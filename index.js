@@ -21,6 +21,7 @@ const feriadosRoutes = require('./routes/feriados.routes');
 const calendarioAusenciasRoutes = require('./routes/calendarioAusencias.routes');
 const anunciosRoutes = require('./routes/anuncios.routes');
 const { iniciarSchedulerAnuncios } = require('./utils/anunciosScheduler');
+const clientesRoutes = require('./routes/clientes.routes');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -72,6 +73,9 @@ app.use('/api/calendario-ausencias', calendarioAusenciasRoutes);
 // ==== Anuncios ====
 app.use('/api/anuncios', anunciosRoutes);
 iniciarSchedulerAnuncios();
+
+// ==== Clientes ====
+app.use('/api/clientes', clientesRoutes);
 
 // ==== Inicio del servidor ====
 app.listen(PORT, () => {
