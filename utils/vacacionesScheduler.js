@@ -10,7 +10,7 @@
 const cron = require('node-cron');
 const vacacionModel = require('../models/vacaciones.model');
 const { enviarCorreo } = require('./mailer');
-const { aniversariosCompletos, diasPorAniversario, calcularSaldo } = require('./vacaciones.util');
+const { aniversariosCompletos, diasPorAniversario, calcularSaldo, fechaUltimoAniversario } = require('./vacaciones.util');
 
 const DIAS_ANTES_DE_REGRESAR = 3; // avisa 3 días antes del regreso
 
@@ -34,9 +34,10 @@ async function revisarAniversarios() {
     if (!esHoyElAniversario) continue;
     if (empleado.ultimo_aviso_aniversario === hoy) continue;
 
-    const diasGanados = diasPorAniversario(aniversarios);
-    const diasTomados = await vacacionModel.diasTomadosPorEmpleado(empleado.id);
-    const saldo = calcularSaldo(empleado.fecha_ingreso, diasTomados);
+    const diasGanados = empleado.dias_vacaciones_fijos != null ? empleado.dias_vacaciones_fijos : diasPorAniversario(aniversarios);
+    const ultimoAniv = fechaUltimoAniversario(empleado.fecha_ingreso).toISOString().substring(0, 10);
+    const diasTomados = await vacacionModel.diasTomadosPeriodoActual(empleado.id, ultimoAniv);
+    const saldo = calcularSaldo(empleado.fecha_ingreso, diasTomados, empleado.dias_vacaciones_fijos);
 
     const correoEmpleado = await vacacionModel.obtenerCorreoUsuarioDelEmpleado(empleado.id);
     const correoJefe = await vacacionModel.obtenerCorreoJefeDeEmpleado(empleado.id);

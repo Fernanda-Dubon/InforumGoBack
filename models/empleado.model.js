@@ -20,7 +20,7 @@ async function buscarPorId(id) {
     `SELECT e.id, e.codigo, e.nombre_completo, e.identidad, e.correo, e.telefono,
             e.fecha_nacimiento, e.genero, e.estado_civil, e.fecha_ingreso,
             e.direccion, e.activo, e.creado_en,
-            e.departamento_id, d.nombre AS departamento_nombre,
+            e.departamento_id, d.nombre AS departamento_nombre, d.dias_vacaciones_fijos,
             e.puesto_id, p.nombre AS puesto_nombre
      FROM empleados e
      JOIN departamentos d ON d.id = e.departamento_id

@@ -39,7 +39,7 @@ router.get('/mi-saldo', verificarToken, async (req, res) => {
     if (!empleado) return res.status(404).json({ mensaje: 'Tu usuario no tiene un empleado vinculado' });
 
     const empleadoCompleto = await empleadoModel.buscarPorId(empleado.id);
-    const saldo = await vacacionModel.obtenerSaldoEmpleado(empleado.id, empleadoCompleto.fecha_ingreso);
+    const saldo = await vacacionModel.obtenerSaldoEmpleado(empleado.id, empleadoCompleto.fecha_ingreso, empleadoCompleto.dias_vacaciones_fijos);
     res.json(saldo);
   } catch (err) {
     console.error(err);
@@ -64,7 +64,7 @@ router.get('/saldo/:empleadoId', verificarToken, requierePermiso('vacaciones.ver
       }
     }
 
-    const saldo = await vacacionModel.obtenerSaldoEmpleado(empleadoId, empleado.fecha_ingreso);
+    const saldo = await vacacionModel.obtenerSaldoEmpleado(empleadoId, empleado.fecha_ingreso, empleado.dias_vacaciones_fijos);
     res.json(saldo);
   } catch (err) {
     console.error(err);
@@ -144,10 +144,15 @@ router.get('/:id', verificarToken, requierePermiso('vacaciones.ver'), async (req
 });
 
 // feriadosSet: Set de fechas "YYYY-MM-DD" a excluir, además de sábados y domingos.
+// NOTA: el cumpleaños del empleado NO se excluye aquí. Si cae dentro del rango
+// de vacaciones que está solicitando, se pierde el beneficio del día libre y
+// cuenta como un día de vacaciones normal (el beneficio solo aplica cuando el
+// cumpleaños cae en un día que NO está pidiendo como vacaciones).
 function contarDiasLaborables(fechaInicio, fechaFin, feriadosSet = new Set()) {
   let total = 0;
   const cursor = new Date(`${fechaInicio}T00:00:00`);
   const fin = new Date(`${fechaFin}T00:00:00`);
+
   while (cursor <= fin) {
     const diaSemana = cursor.getDay(); // 0=domingo, 6=sábado
     const fechaISO = cursor.toISOString().substring(0, 10);
@@ -177,10 +182,10 @@ router.post('/', verificarToken, requierePermiso('vacaciones.crear'), async (req
       return res.status(403).json({ mensaje: 'Tu usuario no tiene un empleado vinculado' });
     }
 
+    const empleadoCompleto = await empleadoModel.buscarPorId(empleado.id);
     const feriadosEnRango = await feriadoModel.listarFechasEnRango(fechaInicio, fechaFin);
     const diasSolicitados = contarDiasLaborables(fechaInicio, fechaFin, feriadosEnRango);
-    const empleadoCompleto = await empleadoModel.buscarPorId(empleado.id);
-    const saldo = await vacacionModel.obtenerSaldoEmpleado(empleado.id, empleadoCompleto.fecha_ingreso);
+    const saldo = await vacacionModel.obtenerSaldoEmpleado(empleado.id, empleadoCompleto.fecha_ingreso, empleadoCompleto.dias_vacaciones_fijos);
 
     if (diasSolicitados > saldo.diasDisponibles) {
       return res.status(400).json({
@@ -245,7 +250,7 @@ router.put(
 
       // Al aprobar, se revalida el saldo (por si aprobaron otra solicitud de por medio)
       if (estado === 'Aprobado') {
-        const saldo = await vacacionModel.obtenerSaldoEmpleado(solicitud.empleado_id, solicitud.fecha_ingreso);
+        const saldo = await vacacionModel.obtenerSaldoEmpleado(solicitud.empleado_id, solicitud.fecha_ingreso, solicitud.dias_vacaciones_fijos);
         if (solicitud.dias_solicitados > saldo.diasDisponibles) {
           return res.status(409).json({
             mensaje: `Ya no hay saldo suficiente: disponible ${saldo.diasDisponibles} días, la solicitud pide ${solicitud.dias_solicitados}`
@@ -307,7 +312,7 @@ router.put('/:id', verificarToken, requierePermiso('vacaciones.editar'), async (
 
     const feriadosEnRango = await feriadoModel.listarFechasEnRango(fechaInicio, fechaFin);
     const diasSolicitados = contarDiasLaborables(fechaInicio, fechaFin, feriadosEnRango);
-    const saldo = await vacacionModel.obtenerSaldoEmpleado(empleado.id, solicitud.fecha_ingreso);
+    const saldo = await vacacionModel.obtenerSaldoEmpleado(empleado.id, solicitud.fecha_ingreso, solicitud.dias_vacaciones_fijos);
     if (diasSolicitados > saldo.diasDisponibles) {
       return res.status(400).json({
         mensaje: `Solo tienes ${saldo.diasDisponibles} días disponibles y estás solicitando ${diasSolicitados}`

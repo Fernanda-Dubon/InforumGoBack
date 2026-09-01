@@ -1,15 +1,16 @@
-// Cálculo de vacaciones según el Artículo 346 del Código del Trabajo de Honduras.
+// Cálculo de vacaciones según el Artículo 346 del Código del Trabajo de
+// Honduras, aplicando la regla general de NO ACUMULACIÓN: cada aniversario
+// laboral reinicia el saldo del empleado. Lo que no se tomó en el período
+// anterior no pasa al siguiente.
 //
-// Regla clave (confirmada): NO es proporcional dentro del año. Al completar
-// cada año laboral, el empleado gana de golpe el bloque COMPLETO de
-// días que le corresponda según el nivel de antigüedad vigente en ESE
-// año. Los bloques se van acumulando año tras año
-// (no se recalculan retroactivamente).
+//   1 año -> 10 días
+//   2 años -> 12 días
+//   3 años -> 15 días
+//   4 años en adelante -> 20 días cada uno
 //
-//    1 año -> 10 días
-//    2 año -> 12 días
-//    3 año -> 15 días
-//    4 año en adelante -> 20 días cada uno
+// Excepción: departamentos con "dias_vacaciones_fijos" en la base de datos
+// (ej. Consultoría = 15) usan siempre ese número fijo en vez de la tabla
+// por antigüedad, también sin acumular.
 
 function diasPorAniversario(numeroAniversario) {
   if (numeroAniversario >= 4) return 20;
@@ -24,9 +25,6 @@ function aniversariosCompletos(fechaIngreso, fechaReferencia = new Date()) {
   const ingreso = new Date(fechaIngreso);
   let anios = fechaReferencia.getFullYear() - ingreso.getFullYear();
 
-  const aniversarioEsteAnio = new Date(fechaReferencia);
-  aniversarioEsteAnio.setFullYear(ingreso.getFullYear() + anios);
-  // Si el aniversario de este año calendario todavía no ha llegado, resta uno.
   if (
     fechaReferencia.getMonth() < ingreso.getMonth() ||
     (fechaReferencia.getMonth() === ingreso.getMonth() && fechaReferencia.getDate() < ingreso.getDate())
@@ -37,14 +35,15 @@ function aniversariosCompletos(fechaIngreso, fechaReferencia = new Date()) {
   return Math.max(0, anios);
 }
 
-// Total de días acumulados históricamente según antigüedad (sin restar lo ya tomado).
-function diasCorrespondientesAcumulados(fechaIngreso, fechaReferencia = new Date()) {
+// Fecha exacta del ÚLTIMO aniversario ya cumplido (donde arrancó el período
+// vigente). Es el punto de corte: solo cuentan como "tomados" los días de
+// vacaciones con fecha_inicio a partir de aquí.
+function fechaUltimoAniversario(fechaIngreso, fechaReferencia = new Date()) {
+  const ingreso = new Date(fechaIngreso);
   const aniversarios = aniversariosCompletos(fechaIngreso, fechaReferencia);
-  let total = 0;
-  for (let i = 1; i <= aniversarios; i++) {
-    total += diasPorAniversario(i);
-  }
-  return total;
+  const ultimo = new Date(ingreso);
+  ultimo.setFullYear(ingreso.getFullYear() + aniversarios);
+  return ultimo;
 }
 
 // Fecha exacta del próximo aniversario laboral (el que todavía no se ha cumplido).
@@ -56,32 +55,48 @@ function proximoAniversario(fechaIngreso, fechaReferencia = new Date()) {
   return proximo;
 }
 
-// Resumen completo del saldo de vacaciones de un empleado.
-// diasTomados = suma de dias_solicitados de sus solicitudes en estado Aprobado.
-function calcularSaldo(fechaIngreso, diasTomados, fechaReferencia = new Date()) {
+// Días que corresponden en el período VIGENTE (no acumulado histórico).
+// diasFijosDepartamento: viene de departamentos.dias_vacaciones_fijos (null
+// si ese departamento usa la tabla normal por antigüedad).
+function diasCorrespondientesPeriodoActual(fechaIngreso, diasFijosDepartamento, fechaReferencia = new Date()) {
   const aniversarios = aniversariosCompletos(fechaIngreso, fechaReferencia);
-  const diasCorrespondientes = diasCorrespondientesAcumulados(fechaIngreso, fechaReferencia);
-  const diasDisponibles = Math.max(0, diasCorrespondientes - diasTomados);
-  const fechaProximoAniversario = proximoAniversario(fechaIngreso, fechaReferencia);
-  const diasQueGanaraProximoAniversario = diasPorAniversario(aniversarios + 1);
+  if (aniversarios < 1) return 0;
+  if (diasFijosDepartamento != null) return diasFijosDepartamento;
+  return diasPorAniversario(aniversarios);
+}
+
+// Resumen completo del saldo de vacaciones de un empleado.
+// diasTomadosPeriodoActual = suma de dias_solicitados de sus solicitudes
+// Aprobadas cuya fecha_inicio sea posterior o igual a su último aniversario
+// (lo tomado en períodos anteriores ya no aplica: no se acumula).
+function calcularSaldo(fechaIngreso, diasTomadosPeriodoActual, diasFijosDepartamento, fechaReferencia = new Date()) {
+  const aniversarios = aniversariosCompletos(fechaIngreso, fechaReferencia);
+  const diasCorrespondientes = diasCorrespondientesPeriodoActual(fechaIngreso, diasFijosDepartamento, fechaReferencia);
+  const diasDisponibles = Math.max(0, diasCorrespondientes - diasTomadosPeriodoActual);
+  const fechaProximoAniv = proximoAniversario(fechaIngreso, fechaReferencia);
+  const diasQueGanaraProximoAniversario = diasFijosDepartamento != null
+    ? diasFijosDepartamento
+    : diasPorAniversario(aniversarios + 1);
 
   return {
     aniversariosCumplidos: aniversarios,
-    diasCorrespondientes,   // acumulado histórico total según antigüedad
-    diasTomados,
+    diasCorrespondientes,   // los del período vigente (ya no acumulado)
+    diasTomados: diasTomadosPeriodoActual,
     diasDisponibles,        // lo que puede solicitar HOY
-    fechaProximoAniversario: fechaProximoAniversario.toISOString().substring(0, 10),
+    fechaProximoAniversario: fechaProximoAniv.toISOString().substring(0, 10),
     diasQueGanaraProximoAniversario,
-    // Proyección: lo que tendría disponible el día que cumpla el próximo aniversario,
-    // si no toma ningún día más entre hoy y esa fecha.
-    proyeccionDisponiblesProximoAniversario: diasDisponibles + diasQueGanaraProximoAniversario
+    // Como el saldo se reinicia, la proyección al próximo aniversario es
+    // simplemente el monto fresco de ese período (lo que sobre del actual
+    // no pasa).
+    proyeccionDisponiblesProximoAniversario: diasQueGanaraProximoAniversario
   };
 }
 
 module.exports = {
   diasPorAniversario,
   aniversariosCompletos,
-  diasCorrespondientesAcumulados,
+  fechaUltimoAniversario,
   proximoAniversario,
+  diasCorrespondientesPeriodoActual,
   calcularSaldo
 };

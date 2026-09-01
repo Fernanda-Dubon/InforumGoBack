@@ -113,7 +113,7 @@ async function obtenerPermisosPorRol(rolId) {
 //Función para saber que empleado pertenece a que usuario logueado
 async function obtenerEmpleadoDeUsuario(usuarioId) {
   const [rows] = await pool.query(
-    `SELECT e.id, e.nombre_completo, e.codigo,
+    `SELECT e.id, e.nombre_completo, e.codigo, e.fecha_nacimiento,
             e.departamento_id, d.nombre AS departamento_nombre,
             e.puesto_id, p.nombre AS puesto_nombre
      FROM usuarios u

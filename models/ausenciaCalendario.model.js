@@ -64,4 +64,27 @@ async function crearInjustificada(datos) {
   return result.insertId;
 }
 
-module.exports = { listarEnRango, crearInjustificada };
+// Empleados activos cuyo cumpleaños cae en el MISMO MES que fechaReferencia
+// (sin importar el año de nacimiento), opcionalmente filtrado por departamento.
+async function listarCumpleanosEnRango(fechaReferencia, departamentoIds = null) {
+  let filtroDepto = '';
+  const params = [fechaReferencia];
+
+  if (departamentoIds && departamentoIds.length > 0) {
+    filtroDepto = 'AND e.departamento_id IN (?)';
+    params.push(departamentoIds);
+  }
+
+  const [rows] = await pool.query(
+    `SELECT e.id, e.nombre_completo, e.fecha_nacimiento, e.departamento_id, d.nombre AS departamento_nombre
+     FROM empleados e
+     JOIN departamentos d ON d.id = e.departamento_id
+     WHERE e.activo = 1 AND e.fecha_nacimiento IS NOT NULL
+       AND MONTH(e.fecha_nacimiento) = MONTH(?)
+       ${filtroDepto}`,
+    params
+  );
+  return rows;
+}
+
+module.exports = { listarEnRango, crearInjustificada, listarCumpleanosEnRango };

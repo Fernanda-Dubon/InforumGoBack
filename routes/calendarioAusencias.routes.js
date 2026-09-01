@@ -14,6 +14,30 @@ async function departamentosLideradosPor(usuarioId) {
   return departamentos.map(d => d.id);
 }
 
+// GET /api/calendario-ausencias/cumpleanos?desde=YYYY-MM-DD&departamentoId=5
+// Empleados cuyo cumpleaños cae en el mes de "desde" (mismo mes, cualquier año
+// de nacimiento). Se usa para mostrar el ícono de cumpleaños en el calendario.
+router.get('/cumpleanos', verificarToken, requierePermiso('calendario.ver'), async (req, res) => {
+  try {
+    const { desde, departamentoId } = req.query;
+    if (!desde) return res.status(400).json({ mensaje: 'Debes indicar "desde"' });
+
+    let departamentoIds = null;
+
+    if (ROLES_VEN_TODO.includes(req.usuario.rolNombre)) {
+      if (departamentoId) departamentoIds = [Number(departamentoId)];
+    } else {
+      departamentoIds = await departamentosLideradosPor(req.usuario.id);
+      if (departamentoIds.length === 0) return res.json([]);
+    }
+
+    res.json(await ausenciaModel.listarCumpleanosEnRango(desde, departamentoIds));
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ mensaje: 'Error al obtener los cumpleaños' });
+  }
+});
+
 // GET /api/calendario-ausencias/empleados-disponibles
 // Lista de empleados a los que el usuario logueado puede registrarles una
 // ausencia sin justificación: todos los activos para Admin/RRHH, o solo los
