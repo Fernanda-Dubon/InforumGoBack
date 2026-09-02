@@ -59,7 +59,7 @@ app.use('/api/incapacidades', incapacidadesRoutes);
 
 // ==== Mi Perfil ====
 app.use('/api/perfil', perfilRoutes);
-app.use('/uploads/avatares', express.static(path.join(__dirname, 'uploads', 'avatares')));
+//app.use('/uploads/avatares', express.static(path.join(__dirname, 'uploads', 'avatares')));
 
 // ==== Vacaciones ====
 app.use('/api/vacaciones', vacacionesRoutes);

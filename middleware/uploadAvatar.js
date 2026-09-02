@@ -1,18 +1,24 @@
 const multer = require('multer');
-const path = require('path');
-const fs = require('fs');
+const { v2: cloudinary } = require('cloudinary');
+const { CloudinaryStorage } = require('multer-storage-cloudinary');
 
-const CARPETA_DESTINO = path.join(__dirname, '..', 'uploads', 'avatares');
-fs.mkdirSync(CARPETA_DESTINO, { recursive: true });
+cloudinary.config({
+  cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
+  api_key: process.env.CLOUDINARY_API_KEY,
+  api_secret: process.env.CLOUDINARY_API_SECRET
+});
 
 const TIPOS_PERMITIDOS = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp'];
 
-const storage = multer.diskStorage({
-  destination: (req, file, cb) => cb(null, CARPETA_DESTINO),
-  filename: (req, file, cb) => {
-    const sufijo = `${Date.now()}-${Math.round(Math.random() * 1e9)}`;
-    const extension = path.extname(file.originalname);
-    cb(null, `avatar-${sufijo}${extension}`);
+// En vez de guardar en disco, sube directo a la carpeta "inforumgo/avatares"
+// de tu cuenta de Cloudinary. req.file.path termina siendo la URL pública
+// de la imagen (eso es lo que se guarda en la base de datos).
+const storage = new CloudinaryStorage({
+  cloudinary,
+  params: {
+    folder: 'inforumgo/avatares',
+    allowed_formats: ['jpg', 'jpeg', 'png', 'webp'],
+    transformation: [{ width: 400, height: 400, crop: 'fill', gravity: 'face' }]
   }
 });
 

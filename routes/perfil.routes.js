@@ -1,7 +1,6 @@
 const express = require('express');
 const bcrypt = require('bcrypt');
-const path = require('path');
-const fs = require('fs');
+const { v2: cloudinary } = require('cloudinary');
 const verificarToken = require('../middleware/verificarToken');
 const uploadAvatar = require('../middleware/uploadAvatar');
 const usuarioModel = require('../models/usuario.model');
@@ -78,21 +77,14 @@ router.post('/foto', verificarToken, (req, res) => {
       return res.status(400).json({ mensaje: 'Debes seleccionar una imagen' });
     }
 
+    // Con Cloudinary, req.file.path es la URL pública de la imagen ya subida,
+    // y req.file.filename es su "public_id" (lo necesitamos si algo falla,
+    // para borrar la imagen que se acaba de subir y no dejarla huérfana).
     try {
-      const perfilActual = await usuarioModel.obtenerMiPerfil(req.usuario.id);
-      const fotoAnterior = perfilActual?.foto_perfil;
-
-      await usuarioModel.actualizarFotoPerfil(req.usuario.id, req.file.filename);
-
-      // Borra la foto anterior del disco, si tenía una
-      if (fotoAnterior) {
-        const rutaAnterior = path.join(__dirname, '..', 'uploads', 'avatares', fotoAnterior);
-        fs.unlink(rutaAnterior, () => {});
-      }
-
-      res.json({ mensaje: 'Foto de perfil actualizada correctamente', fotoPerfil: req.file.filename });
+      await usuarioModel.actualizarFotoPerfil(req.usuario.id, req.file.path);
+      res.json({ mensaje: 'Foto de perfil actualizada correctamente', fotoPerfil: req.file.path });
     } catch (err2) {
-      fs.unlink(req.file.path, () => {});
+      cloudinary.uploader.destroy(req.file.filename).catch(() => {});
       console.error(err2);
       res.status(500).json({ mensaje: 'Error al guardar la foto de perfil' });
     }
