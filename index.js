@@ -28,7 +28,21 @@ const app = express();
 const PORT = process.env.PORT || 3000;
 
 // ==== Middlewares globales ====
-app.use(cors());
+const ORIGENES_PERMITIDOS = [
+  'https://inforumgo.web.app',
+  'https://inforumgo.firebaseapp.com',
+  'http://localhost:4200' // para seguir probando en desarrollo local
+];
+
+app.use(cors({
+  origin: (origin, callback) => {
+    // Permite peticiones sin "origin" (como Postman o llamadas servidor a servidor)
+    if (!origin || ORIGENES_PERMITIDOS.includes(origin)) {
+      return callback(null, true);
+    }
+    callback(new Error('No permitido por CORS'));
+  }
+}));
 app.use(express.json()); // permite leer JSON en el body de las peticiones
 
 // ==== Ruta de prueba ====
