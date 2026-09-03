@@ -1,6 +1,5 @@
 const express = require('express');
-const path = require('path');
-const fs = require('fs');
+const { v2: cloudinary } = require('cloudinary');
 const verificarToken = require('../middleware/verificarToken');
 const requierePermiso = require('../middleware/requierePermiso');
 const uploadIncapacidad = require('../middleware/uploadIncapacidad');
@@ -21,8 +20,6 @@ async function departamentosLideradosPor(usuarioId) {
   return departamentos.map(d => d.id);
 }
 
-// El usuario logueado puede ver este registro si: ve todo (Admin/RRHH),
-// es jefe del departamento del empleado, o es el dueño de la incapacidad.
 async function puedeVerRegistro(req, incapacidad) {
   if (ROLES_VEN_TODO.includes(req.usuario.rolNombre)) return true;
 
@@ -33,7 +30,24 @@ async function puedeVerRegistro(req, incapacidad) {
   return !!empleado && empleado.id === incapacidad.empleado_id;
 }
 
-// GET /api/incapacidades/mi-perfil-empleado
+// Borra un archivo de Cloudinary (se usa tanto si hay que limpiar un archivo
+// subido de más, como al reemplazar o eliminar una incapacidad).
+async function eliminarEvidencia(publicId) {
+  if (!publicId) return;
+  await cloudinary.uploader.destroy(publicId, { resource_type: 'image', type: 'authenticated' }).catch(() => {});
+}
+
+// Genera una URL temporal y firmada para ver/descargar el archivo — nunca se
+// expone la evidencia como link público permanente.
+function urlFirmada(publicId) {
+  return cloudinary.url(publicId, {
+    resource_type: 'image',
+    type: 'authenticated',
+    sign_url: true,
+    secure: true
+  });
+}
+
 router.get('/mi-perfil-empleado', verificarToken, async (req, res) => {
   try {
     const empleado = await obtenerEmpleadoDeUsuario(req.usuario.id);
@@ -47,7 +61,6 @@ router.get('/mi-perfil-empleado', verificarToken, async (req, res) => {
   }
 });
 
-// GET /api/incapacidades
 router.get('/', verificarToken, requierePermiso('incapacidades.ver'), async (req, res) => {
   try {
     if (ROLES_VEN_TODO.includes(req.usuario.rolNombre)) {
@@ -68,8 +81,6 @@ router.get('/', verificarToken, requierePermiso('incapacidades.ver'), async (req
   }
 });
 
-// GET /api/incapacidades/empleado/:empleadoId -> historial de UN empleado
-// (se usa en la ficha del empleado). Debe ir ANTES de GET /:id.
 router.get('/empleado/:empleadoId', verificarToken, requierePermiso('incapacidades.ver'), async (req, res) => {
   try {
     const empleadoId = Number(req.params.empleadoId);
@@ -96,7 +107,6 @@ router.get('/empleado/:empleadoId', verificarToken, requierePermiso('incapacidad
   }
 });
 
-// GET /api/incapacidades/:id
 router.get('/:id', verificarToken, requierePermiso('incapacidades.ver'), async (req, res) => {
   try {
     const incapacidad = await incapacidadModel.buscarPorId(req.params.id);
@@ -113,7 +123,7 @@ router.get('/:id', verificarToken, requierePermiso('incapacidades.ver'), async (
   }
 });
 
-// GET /api/incapacidades/:id/archivo -> descarga la evidencia (mismas reglas de visibilidad que el detalle)
+// GET /api/incapacidades/:id/archivo -> redirige a una URL firmada y temporal de Cloudinary
 router.get('/:id/archivo', verificarToken, requierePermiso('incapacidades.ver'), async (req, res) => {
   try {
     const incapacidad = await incapacidadModel.buscarPorId(req.params.id);
@@ -123,21 +133,17 @@ router.get('/:id/archivo', verificarToken, requierePermiso('incapacidades.ver'),
       return res.status(403).json({ mensaje: 'No tienes permiso para ver este archivo' });
     }
 
-    const rutaCompleta = path.join(__dirname, '..', 'uploads', 'incapacidades', incapacidad.archivo_ruta);
-    if (!fs.existsSync(rutaCompleta)) {
-      return res.status(404).json({ mensaje: 'El archivo ya no existe en el servidor' });
+    if (!incapacidad.archivo_ruta) {
+      return res.status(404).json({ mensaje: 'Esta incapacidad no tiene un archivo adjunto' });
     }
 
-    res.setHeader('Content-Type', incapacidad.archivo_mime);
-    res.setHeader('Content-Disposition', `inline; filename="${incapacidad.archivo_nombre}"`);
-    res.sendFile(rutaCompleta);
+    res.redirect(urlFirmada(incapacidad.archivo_ruta));
   } catch (err) {
     console.error(err);
     res.status(500).json({ mensaje: 'Error al obtener el archivo' });
   }
 });
 
-// POST /api/incapacidades -> crear (multipart/form-data, campo de archivo: "evidencia")
 router.post('/', verificarToken, requierePermiso('incapacidades.crear'), (req, res) => {
   uploadIncapacidad.single('evidencia')(req, res, async (err) => {
     if (err) {
@@ -148,22 +154,22 @@ router.post('/', verificarToken, requierePermiso('incapacidades.crear'), (req, r
       const { tipoIncapacidad, numeroIncapacidad, fechaInicio, fechaFin, diagnostico } = req.body;
 
       if (!tipoIncapacidad || !numeroIncapacidad || !fechaInicio || !fechaFin || !diagnostico) {
-        if (req.file) fs.unlink(req.file.path, () => {});
+        if (req.file) await eliminarEvidencia(req.file.filename);
         return res.status(400).json({ mensaje: 'Todos los campos son obligatorios' });
       }
 
       if (!TIPOS_VALIDOS.includes(tipoIncapacidad)) {
-        if (req.file) fs.unlink(req.file.path, () => {});
+        if (req.file) await eliminarEvidencia(req.file.filename);
         return res.status(400).json({ mensaje: 'Tipo de incapacidad inválido' });
       }
 
       if (!fechaEsHoyOFutura(fechaInicio)) {
-        if (req.file) fs.unlink(req.file.path, () => {});
+        if (req.file) await eliminarEvidencia(req.file.filename);
         return res.status(400).json({ mensaje: 'La fecha de inicio no puede ser anterior a hoy' });
       }
 
       if (fechaFin < fechaInicio) {
-        if (req.file) fs.unlink(req.file.path, () => {});
+        if (req.file) await eliminarEvidencia(req.file.filename);
         return res.status(400).json({ mensaje: 'La fecha fin no puede ser anterior a la fecha inicio' });
       }
 
@@ -173,7 +179,7 @@ router.post('/', verificarToken, requierePermiso('incapacidades.crear'), (req, r
 
       const empleado = await obtenerEmpleadoDeUsuario(req.usuario.id);
       if (!empleado) {
-        fs.unlink(req.file.path, () => {});
+        await eliminarEvidencia(req.file.filename);
         return res.status(403).json({ mensaje: 'Tu usuario no tiene un empleado vinculado' });
       }
 
@@ -185,12 +191,11 @@ router.post('/', verificarToken, requierePermiso('incapacidades.crear'), (req, r
         fechaFin,
         diagnostico: diagnostico.trim(),
         archivoNombre: req.file.originalname,
-        archivoRuta: req.file.filename,
+        archivoRuta: req.file.filename, // public_id de Cloudinary
         archivoMime: req.file.mimetype,
         creadoPorUsuarioId: req.usuario.id
       });
 
-      // ---- Notificar por correo al jefe del departamento y a RRHH ----
       const correoJefe = await incapacidadModel.obtenerCorreoJefeDeEmpleado(empleado.id);
       const correosRRHH = await incapacidadModel.obtenerCorreosRRHH();
       const destinatarios = [...new Set([correoJefe, ...correosRRHH].filter(Boolean))];
@@ -208,14 +213,13 @@ router.post('/', verificarToken, requierePermiso('incapacidades.crear'), (req, r
 
       res.status(201).json({ id, mensaje: 'Incapacidad registrada correctamente' });
     } catch (err) {
-      if (req.file) fs.unlink(req.file.path, () => {});
       console.error(err);
+      if (req.file) await eliminarEvidencia(req.file.filename);
       res.status(500).json({ mensaje: 'Error al registrar la incapacidad' });
     }
   });
 });
 
-// PUT /api/incapacidades/:id/estado -> aprobar / rechazar
 router.put(
   '/:id/estado',
   verificarToken,
@@ -231,12 +235,10 @@ router.put(
       const incapacidad = await incapacidadModel.buscarPorId(req.params.id);
       if (!incapacidad) return res.status(404).json({ mensaje: 'Incapacidad no encontrada' });
 
-      // Nadie puede aprobar/rechazar su propia incapacidad, sin importar el rol.
       if (incapacidad.creado_por_usuario_id === req.usuario.id) {
         return res.status(403).json({ mensaje: 'No puedes aprobar o rechazar tu propia incapacidad. Debe hacerlo otro usuario de RRHH o Administración.' });
       }
 
-      // Un Jefe de área solo puede aprobar/rechazar incapacidades de SU equipo.
       if (!ROLES_VEN_TODO.includes(req.usuario.rolNombre)) {
         const idsLiderados = await departamentosLideradosPor(req.usuario.id);
         if (!idsLiderados.includes(incapacidad.departamento_id)) {
@@ -246,7 +248,6 @@ router.put(
 
       await incapacidadModel.actualizarEstado(req.params.id, estado, req.usuario.id, comentario);
 
-      // ---- Notificar por correo al empleado ----
       const correoEmpleado = await incapacidadModel.obtenerCorreoUsuarioDelEmpleado(incapacidad.empleado_id);
 
       if (correoEmpleado) {
@@ -270,7 +271,6 @@ router.put(
   }
 );
 
-// PUT /api/incapacidades/:id -> editar (solo si sigue Pendiente y es propia). Archivo nuevo opcional.
 router.put('/:id', verificarToken, requierePermiso('incapacidades.editar'), (req, res) => {
   uploadIncapacidad.single('evidencia')(req, res, async (err) => {
     if (err) {
@@ -281,46 +281,52 @@ router.put('/:id', verificarToken, requierePermiso('incapacidades.editar'), (req
       const { tipoIncapacidad, numeroIncapacidad, fechaInicio, fechaFin, diagnostico } = req.body;
 
       if (!tipoIncapacidad || !numeroIncapacidad || !fechaInicio || !fechaFin || !diagnostico) {
-        if (req.file) fs.unlink(req.file.path, () => {});
+        if (req.file) await eliminarEvidencia(req.file.filename);
         return res.status(400).json({ mensaje: 'Todos los campos son obligatorios' });
       }
 
       if (!TIPOS_VALIDOS.includes(tipoIncapacidad)) {
-        if (req.file) fs.unlink(req.file.path, () => {});
+        if (req.file) await eliminarEvidencia(req.file.filename);
         return res.status(400).json({ mensaje: 'Tipo de incapacidad inválido' });
       }
 
       if (!fechaEsHoyOFutura(fechaInicio)) {
-        if (req.file) fs.unlink(req.file.path, () => {});
+        if (req.file) await eliminarEvidencia(req.file.filename);
         return res.status(400).json({ mensaje: 'La fecha de inicio no puede ser anterior a hoy' });
       }
 
       if (fechaFin < fechaInicio) {
-        if (req.file) fs.unlink(req.file.path, () => {});
+        if (req.file) await eliminarEvidencia(req.file.filename);
         return res.status(400).json({ mensaje: 'La fecha fin no puede ser anterior a la fecha inicio' });
       }
 
       const incapacidad = await incapacidadModel.buscarPorId(req.params.id);
       if (!incapacidad) {
-        if (req.file) fs.unlink(req.file.path, () => {});
+        if (req.file) await eliminarEvidencia(req.file.filename);
         return res.status(404).json({ mensaje: 'Incapacidad no encontrada' });
       }
 
       if (incapacidad.estado !== 'Pendiente') {
-        if (req.file) fs.unlink(req.file.path, () => {});
+        if (req.file) await eliminarEvidencia(req.file.filename);
         return res.status(409).json({ mensaje: 'Solo se pueden editar incapacidades en estado Pendiente' });
       }
 
-      // Solo el dueño de la incapacidad puede editar su contenido — ni
-      // siquiera Admin o RRHH pueden modificar los datos de la incapacidad
-      // de otra persona (sí pueden aprobarla/rechazarla o eliminarla).
       const empleado = await obtenerEmpleadoDeUsuario(req.usuario.id);
       if (!empleado || empleado.id !== incapacidad.empleado_id) {
-        if (req.file) fs.unlink(req.file.path, () => {});
+        if (req.file) await eliminarEvidencia(req.file.filename);
         return res.status(403).json({ mensaje: 'Solo puedes editar tus propias incapacidades' });
       }
 
       const archivoAnterior = incapacidad.archivo_ruta;
+      let archivoRuta = archivoAnterior;
+      let archivoNombre = incapacidad.archivo_nombre;
+      let archivoMime = incapacidad.archivo_mime;
+
+      if (req.file) {
+        archivoRuta = req.file.filename;
+        archivoNombre = req.file.originalname;
+        archivoMime = req.file.mimetype;
+      }
 
       await incapacidadModel.actualizar(req.params.id, {
         tipoIncapacidad,
@@ -328,27 +334,24 @@ router.put('/:id', verificarToken, requierePermiso('incapacidades.editar'), (req
         fechaInicio,
         fechaFin,
         diagnostico: diagnostico.trim(),
-        archivoNombre: req.file?.originalname,
-        archivoRuta: req.file?.filename,
-        archivoMime: req.file?.mimetype
+        archivoNombre,
+        archivoRuta,
+        archivoMime
       });
 
-      // Si se subió un archivo nuevo, borra el anterior del disco
       if (req.file && archivoAnterior) {
-        const rutaAnterior = path.join(__dirname, '..', 'uploads', 'incapacidades', archivoAnterior);
-        fs.unlink(rutaAnterior, () => {});
+        await eliminarEvidencia(archivoAnterior);
       }
 
       res.json({ mensaje: 'Incapacidad actualizada correctamente' });
     } catch (err) {
-      if (req.file) fs.unlink(req.file.path, () => {});
       console.error(err);
+      if (req.file) await eliminarEvidencia(req.file.filename);
       res.status(500).json({ mensaje: 'Error al actualizar la incapacidad' });
     }
   });
 });
 
-// DELETE /api/incapacidades/:id (solo si sigue Pendiente y es propia, salvo Admin/RRHH)
 router.delete('/:id', verificarToken, requierePermiso('incapacidades.eliminar'), async (req, res) => {
   try {
     const incapacidad = await incapacidadModel.buscarPorId(req.params.id);
@@ -368,8 +371,7 @@ router.delete('/:id', verificarToken, requierePermiso('incapacidades.eliminar'),
     await incapacidadModel.eliminar(req.params.id);
 
     if (incapacidad.archivo_ruta) {
-      const rutaCompleta = path.join(__dirname, '..', 'uploads', 'incapacidades', incapacidad.archivo_ruta);
-      fs.unlink(rutaCompleta, () => {});
+      await eliminarEvidencia(incapacidad.archivo_ruta);
     }
 
     res.json({ mensaje: 'Incapacidad eliminada correctamente' });
