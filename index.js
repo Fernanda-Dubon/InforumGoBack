@@ -25,6 +25,8 @@ const clientesRoutes = require('./routes/clientes.routes');
 const diasCompensatoriosRoutes = require('./routes/diasCompensatorios.routes');
 const sectoresRoutes = require('./routes/sectores.routes');
 const interaccionesRoutes = require('./routes/interacciones.routes');
+const seguimientosRoutes = require('./routes/seguimientos.routes');
+const configuracionComercialRoutes = require('./routes/configuracionComercial.routes');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -102,6 +104,8 @@ app.use('/api/sectores', sectoresRoutes);
 
 // === Interacciones de clientes ===
 app.use('/api/interacciones', interaccionesRoutes);
+app.use('/api/seguimientos', seguimientosRoutes);
+app.use('/api/configuracion-comercial', configuracionComercialRoutes);
 
 // ==== Inicio del servidor ====
 app.listen(PORT, () => {
