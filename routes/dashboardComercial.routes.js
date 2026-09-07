@@ -5,7 +5,7 @@ const dashboardModel = require('../models/dashboardComercial.model');
 
 const router = express.Router();
 
-router.get('/', verificarToken, requierePermiso('dashboard_comercial.ver'), async (req, res) => {
+router.get('/', verificarToken, requierePermiso('dashboard.ver_comercial'), async (req, res) => {
   try {
     res.json(await dashboardModel.obtenerResumenCompleto());
   } catch (err) {
