@@ -31,6 +31,7 @@ const { iniciarSchedulerEnviosCorreo } = require('./utils/enviosCorreoScheduler'
 const configuracionComercialRoutes = require('./routes/configuracionComercial.routes');
 const dashboardComercialRoutes = require('./routes/dashboardComercial.routes');
 const dashboardJefeRoutes = require('./routes/dashboardJefe.routes');
+const dashboardEmpleadoRoutes = require('./routes/dashboardEmpleado.routes');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -116,10 +117,10 @@ app.use('/api/plantillas', plantillasRoutes);
 app.use('/api/envios', enviosRoutes);
 iniciarSchedulerEnviosCorreo();
 
-// === Dashboard Comercial ===
+// === Dashboards ===
 app.use('/api/dashboard-comercial', dashboardComercialRoutes);
 app.use('/api/dashboard-jefe', dashboardJefeRoutes);
-
+app.use('/api/dashboard-empleado', dashboardEmpleadoRoutes);
 
 
 // ==== Inicio del servidor ====
