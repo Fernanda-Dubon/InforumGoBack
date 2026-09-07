@@ -25,8 +25,11 @@ const clientesRoutes = require('./routes/clientes.routes');
 const diasCompensatoriosRoutes = require('./routes/diasCompensatorios.routes');
 const sectoresRoutes = require('./routes/sectores.routes');
 const interaccionesRoutes = require('./routes/interacciones.routes');
-const seguimientosRoutes = require('./routes/seguimientos.routes');
+const seguimientosRoutes = require('./routes/seguimientos.routes');const plantillasRoutes = require('./routes/plantillas.routes');
+const enviosRoutes = require('./routes/envios.routes');
+const { iniciarSchedulerEnviosCorreo } = require('./utils/enviosCorreoScheduler');
 const configuracionComercialRoutes = require('./routes/configuracionComercial.routes');
+const dashboardComercialRoutes = require('./routes/dashboardComercial.routes');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -106,6 +109,14 @@ app.use('/api/sectores', sectoresRoutes);
 app.use('/api/interacciones', interaccionesRoutes);
 app.use('/api/seguimientos', seguimientosRoutes);
 app.use('/api/configuracion-comercial', configuracionComercialRoutes);
+
+// ==== Plantillas de envío de correos a clientes ====
+app.use('/api/plantillas', plantillasRoutes);
+app.use('/api/envios', enviosRoutes);
+iniciarSchedulerEnviosCorreo();
+
+// === Dashboard Comercial ===
+app.use('/api/dashboard-comercial', dashboardComercialRoutes);
 
 // ==== Inicio del servidor ====
 app.listen(PORT, () => {

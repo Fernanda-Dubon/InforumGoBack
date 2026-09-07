@@ -35,9 +35,7 @@ async function eliminar(id) {
   await pool.query('DELETE FROM interacciones_cliente WHERE id = ?', [id]);
 }
 
-// Fecha de la última interacción de cada cliente — la usa el dashboard (Fase 5)
-// y la agenda de seguimientos (Fase 3) para calcular las alertas de "sin
-// seguimiento hace X días".
+// Fecha de la última interacción de cada cliente - sin seguimiento x días
 async function ultimaInteraccionPorCliente(clienteId) {
   const [rows] = await pool.query(
     'SELECT MAX(fecha) AS ultima FROM interacciones_cliente WHERE cliente_id = ?',
