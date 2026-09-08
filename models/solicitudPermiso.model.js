@@ -3,9 +3,9 @@ const pool = require('../db');
 async function crear(datos) {
   const [result] = await pool.query(
     `INSERT INTO solicitudes_permiso
-      (empleado_id, fecha_inicio, fecha_fin, horario, motivo, creado_por_usuario_id)
-     VALUES (?, ?, ?, ?, ?, ?)`,
-    [datos.empleadoId, datos.fechaInicio, datos.fechaFin, datos.horario, datos.motivo, datos.creadoPorUsuarioId]
+      (empleado_id, fecha_inicio, fecha_fin, horario, motivo, comentario, creado_por_usuario_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    [datos.empleadoId, datos.fechaInicio, datos.fechaFin, datos.horario, datos.motivo, datos.comentario || null, datos.creadoPorUsuarioId]
   );
   return result.insertId;
 }
@@ -119,9 +119,9 @@ async function obtenerCorreosRRHH() {
 async function actualizar(id, datos) {
   await pool.query(
     `UPDATE solicitudes_permiso
-     SET fecha_inicio = ?, fecha_fin = ?, horario = ?, motivo = ?
+     SET fecha_inicio = ?, fecha_fin = ?, horario = ?, motivo = ?, comentario = ?
      WHERE id = ?`,
-    [datos.fechaInicio, datos.fechaFin, datos.horario, datos.motivo, id]
+    [datos.fechaInicio, datos.fechaFin, datos.horario, datos.motivo, datos.comentario || null, id]
   );
 }
 

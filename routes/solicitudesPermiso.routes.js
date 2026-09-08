@@ -114,10 +114,15 @@ router.get('/:id', verificarToken, requierePermiso('permisos.ver'), async (req, 
 // POST /api/solicitudes-permiso -> crear
 router.post('/', verificarToken, requierePermiso('permisos.crear'), async (req, res) => {
   try {
-    const { fechaInicio, fechaFin, horario, motivo } = req.body;
+    const { fechaInicio, fechaFin, horario, motivo, comentario } = req.body;
 
     if (!fechaInicio || !fechaFin || !horario || !motivo) {
       return res.status(400).json({ mensaje: 'Todos los campos son obligatorios' });
+    }
+
+    const MOTIVOS_VALIDOS = ['Enfermedad', 'Familiar o Personal', 'Home Office', 'Especial', 'Sin Justificación', 'Sin goce de sueldo'];
+    if (!MOTIVOS_VALIDOS.includes(motivo)) {
+      return res.status(400).json({ mensaje: 'Motivo inválido' });
     }
 
     if (!fechaEsHoyOFutura(fechaInicio)) {
@@ -139,6 +144,7 @@ router.post('/', verificarToken, requierePermiso('permisos.crear'), async (req, 
       fechaFin,
       horario,
       motivo,
+      comentario,
       creadoPorUsuarioId: req.usuario.id
     });
 
@@ -252,7 +258,7 @@ router.put('/:id', verificarToken, requierePermiso('permisos.editar'), async (re
       return res.status(403).json({ mensaje: 'Solo puedes editar tus propias solicitudes' });
     }
 
-    await solicitudModel.actualizar(req.params.id, { fechaInicio, fechaFin, horario, motivo });
+    await solicitudModel.actualizar(req.params.id, { fechaInicio, fechaFin, horario, motivo, comentario });
     res.json({ mensaje: 'Solicitud actualizada correctamente' });
   } catch (err) {
     console.error(err);
