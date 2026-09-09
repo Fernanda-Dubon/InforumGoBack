@@ -6,7 +6,7 @@ const empleadoModel = require('../models/empleado.model');
 const router = express.Router();
 
 const CAMPOS_OBLIGATORIOS = [
-  'codigo', 'nombreCompleto', 'identidad', 'genero', 'estadoCivil',
+  'nombreCompleto', 'identidad', 'genero', 'estadoCivil',
   'departamentoId', 'puestoId', 'fechaIngreso'
 ];
 
@@ -62,18 +62,15 @@ router.post('/', verificarToken, requierePermiso('empleados.crear'), async (req,
       return res.status(400).json({ mensaje: `El campo "${campoFaltante}" es obligatorio` });
     }
 
-    const codigoExistente = await empleadoModel.buscarPorCodigo(req.body.codigo);
-    if (codigoExistente) {
-      return res.status(409).json({ mensaje: 'Ya existe un empleado con ese código' });
-    }
-
     const identidadExistente = await empleadoModel.buscarPorIdentidad(req.body.identidad);
     if (identidadExistente) {
       return res.status(409).json({ mensaje: 'Ya existe un empleado con esa identidad' });
     }
 
-    const id = await empleadoModel.crear(req.body);
-    res.status(201).json({ id, mensaje: 'Empleado creado correctamente' });
+    const codigo = await empleadoModel.siguienteCodigo();
+    const id = await empleadoModel.crear({ ...req.body, codigo });
+
+    res.status(201).json({ id, codigo, mensaje: 'Empleado creado correctamente' });
   } catch (err) {
     console.error(err);
     res.status(500).json({ mensaje: 'Error al crear el empleado' });

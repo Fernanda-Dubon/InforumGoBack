@@ -183,6 +183,12 @@ router.post('/', verificarToken, requierePermiso('incapacidades.crear'), (req, r
         return res.status(403).json({ mensaje: 'Tu usuario no tiene un empleado vinculado' });
       }
 
+      const duplicado = await incapacidadModel.buscarPorNumeroYEmpleado(empleado.id, numeroIncapacidad.trim());
+      if (duplicado) {
+        await eliminarEvidencia(req.file.filename);
+        return res.status(409).json({ mensaje: 'Ya tienes una incapacidad registrada con este número' });
+      }
+
       const id = await incapacidadModel.crear({
         empleadoId: empleado.id,
         tipoIncapacidad,
@@ -315,6 +321,12 @@ router.put('/:id', verificarToken, requierePermiso('incapacidades.editar'), (req
       if (!empleado || empleado.id !== incapacidad.empleado_id) {
         if (req.file) await eliminarEvidencia(req.file.filename);
         return res.status(403).json({ mensaje: 'Solo puedes editar tus propias incapacidades' });
+      }
+
+      const duplicado = await incapacidadModel.buscarPorNumeroYEmpleado(empleado.id, numeroIncapacidad.trim(), req.params.id);
+      if (duplicado) {
+        if (req.file) await eliminarEvidencia(req.file.filename);
+        return res.status(409).json({ mensaje: 'Ya tienes una incapacidad registrada con este número' });
       }
 
       const archivoAnterior = incapacidad.archivo_ruta;

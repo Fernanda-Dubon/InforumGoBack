@@ -41,6 +41,23 @@ async function buscarPorIdentidad(identidad) {
   return rows[0];
 }
 
+// Calcula el siguiente código disponible (EMP-001, EMP-002, EMP-003...)
+// buscando el número más alto que ya exista y sumándole 1.
+async function siguienteCodigo() {
+  const [rows] = await pool.query(
+    `SELECT codigo FROM empleados
+     WHERE codigo REGEXP '^EMP-[0-9]+$'
+     ORDER BY CAST(SUBSTRING(codigo, 5) AS UNSIGNED) DESC
+     LIMIT 1`
+  );
+
+  if (rows.length === 0) return 'EMP-001';
+
+  const ultimoNumero = parseInt(rows[0].codigo.split('-')[1], 10);
+  const siguienteNumero = ultimoNumero + 1;
+  return `EMP-${String(siguienteNumero).padStart(3, '0')}`;
+}
+
 async function crear(datos) {
   const [result] = await pool.query(
     `INSERT INTO empleados
@@ -97,6 +114,7 @@ module.exports = {
   buscarPorId,
   buscarPorCodigo,
   buscarPorIdentidad,
+  siguienteCodigo,
   crear,
   actualizar,
   actualizarEstado,

@@ -7,7 +7,7 @@ const router = express.Router();
 
 router.post('/login', async (req, res) => {
   try {
-    const { email, password } = req.body;
+    const { email, password, recuerdame } = req.body;
 
     if (!email || !password) {
       return res.status(400).json({ mensaje: 'Email y contraseña son obligatorios' });
@@ -29,6 +29,9 @@ router.post('/login', async (req, res) => {
 
     const permisos = await obtenerPermisosPorRol(usuario.rol_id);
 
+    // Si marcó "Recuérdame", el token dura 30 días en vez de la duración
+    // normal (la que ya tenías configurada en JWT_EXPIRES_IN).
+    const duracionToken = recuerdame ? '30d' : process.env.JWT_EXPIRES_IN;
     const token = jwt.sign(
       {
         id: usuario.id,
@@ -38,7 +41,7 @@ router.post('/login', async (req, res) => {
         permisos
       },
       process.env.JWT_SECRET,
-      { expiresIn: process.env.JWT_EXPIRES_IN }
+      { expiresIn: duracionToken }
     );
 
     res.json({

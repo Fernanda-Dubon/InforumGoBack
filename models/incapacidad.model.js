@@ -66,6 +66,22 @@ async function listarPorEmpleado(empleadoId) {
   return rows;
 }
 
+// Evita registrar 2 veces el mismo número de incapacidad para el mismo
+// empleado. "excluirId" se usa al editar, para no comparar el registro
+// contra sí mismo.
+async function buscarPorNumeroYEmpleado(empleadoId, numeroIncapacidad, excluirId) {
+  let query = 'SELECT id FROM incapacidades WHERE empleado_id = ? AND numero_incapacidad = ?';
+  const params = [empleadoId, numeroIncapacidad];
+
+  if (excluirId) {
+    query += ' AND id != ?';
+    params.push(excluirId);
+  }
+
+  const [rows] = await pool.query(query, params);
+  return rows[0];
+}
+
 async function buscarPorId(id) {
   const [rows] = await pool.query(
     `SELECT i.*, e.nombre_completo, e.codigo, e.departamento_id, d.nombre AS departamento_nombre, p.nombre AS puesto_nombre,
@@ -155,6 +171,7 @@ module.exports = {
   listarTodas,
   listarPorDepartamentos,
   listarPorEmpleado,
+  buscarPorNumeroYEmpleado,
   buscarPorId,
   actualizarEstado,
   actualizar,
