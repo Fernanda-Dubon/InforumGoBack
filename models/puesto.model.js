@@ -31,6 +31,14 @@ async function buscarPorId(id) {
   return rows[0];
 }
 
+async function buscarPorNombreYDepartamento(nombre, departamentoId) {
+  const [rows] = await pool.query(
+    'SELECT id, nombre FROM puestos WHERE nombre = ? AND departamento_id = ?',
+    [nombre, departamentoId]
+  );
+  return rows[0];
+}
+
 async function crear(nombre, descripcion, departamentoId) {
   const [result] = await pool.query(
     'INSERT INTO puestos (nombre, descripcion, departamento_id) VALUES (?, ?, ?)',
@@ -54,6 +62,7 @@ module.exports = {
   listarTodos,
   listarPorDepartamento,
   buscarPorId,
+  buscarPorNombreYDepartamento,
   crear,
   actualizar,
   eliminar

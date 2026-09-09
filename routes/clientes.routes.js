@@ -2,6 +2,10 @@ const express = require('express');
 const verificarToken = require('../middleware/verificarToken');
 const requierePermiso = require('../middleware/requierePermiso');
 const clienteModel = require('../models/cliente.model');
+const sectorModel = require('../models/sector.model');
+const multer = require('multer');
+const XLSX = require('xlsx');
+const ExcelJS = require('exceljs');
 
 const router = express.Router();
 
@@ -14,6 +18,11 @@ function validarCamposObligatorios(body) {
   return null;
 }
 
+const uploadExcel = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 5 * 1024 * 1024 } // 5 MB
+});
+
 // GET /api/clientes
 router.get('/', verificarToken, requierePermiso('clientes.ver'), async (req, res) => {
   try {
@@ -22,6 +31,53 @@ router.get('/', verificarToken, requierePermiso('clientes.ver'), async (req, res
   } catch (err) {
     console.error(err);
     res.status(500).json({ mensaje: 'Error al obtener clientes' });
+  }
+});
+
+// GET /api/clientes/plantilla-importacion -> descarga la plantilla con estilo y desplegable
+// IMPORTANTE: tiene que ir ANTES de GET /:id, o Express confunde
+// "plantilla-importacion" con un ID de cliente.
+router.get('/plantilla-importacion', verificarToken, requierePermiso('clientes.crear'), async (req, res) => {
+  try {
+    const sectores = await sectorModel.listarTodos();
+    const nombresSectores = sectores.map(s => s.nombre).join(',');
+
+    const wb = new ExcelJS.Workbook();
+    const ws = wb.addWorksheet('Clientes');
+
+    ws.columns = [
+      { header: 'Nombre de la Empresa', key: 'nombreEmpresa', width: 28 },
+      { header: 'Rubro', key: 'rubro', width: 20 },
+      { header: 'Dirección', key: 'direccion', width: 30 },
+      { header: 'Nombre de Contacto', key: 'nombreContacto', width: 24 },
+      { header: 'Cargo del Contacto', key: 'cargoContacto', width: 20 },
+      { header: 'Teléfono', key: 'telefono', width: 14 },
+      { header: 'Correo', key: 'correo', width: 26 },
+      { header: 'Producto Ofrecido', key: 'productoOfrecido', width: 26 }
+    ];
+
+    const filaEncabezado = ws.getRow(1);
+    filaEncabezado.eachCell(cell => {
+      cell.font = { bold: true, color: { argb: 'FFFFFFFF' } };
+      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1B4E85' } };
+      cell.alignment = { vertical: 'middle', horizontal: 'center' };
+    });
+    ws.views = [{ state: 'frozen', ySplit: 1 }];
+
+    for (let fila = 2; fila <= 200; fila++) {
+      ws.getCell(`B${fila}`).dataValidation = {
+        type: 'list', allowBlank: true, formulae: [`"${nombresSectores}"`]
+      };
+    }
+
+    const buffer = await wb.xlsx.writeBuffer();
+
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', 'attachment; filename="plantilla_clientes.xlsx"');
+    res.send(buffer);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ mensaje: 'Error al generar la plantilla' });
   }
 });
 
@@ -51,6 +107,79 @@ router.post('/', verificarToken, requierePermiso('clientes.crear'), async (req, 
     console.error(err);
     res.status(500).json({ mensaje: 'Error al crear el cliente' });
   }
+});
+
+// POST /api/clientes/importar -> procesa el Excel subido, fila por fila
+router.post('/importar', verificarToken, requierePermiso('clientes.crear'), (req, res) => {
+  uploadExcel.single('archivo')(req, res, async (err) => {
+    if (err) {
+      return res.status(400).json({ mensaje: err.message || 'Error al subir el archivo' });
+    }
+    if (!req.file) {
+      return res.status(400).json({ mensaje: 'Debes seleccionar un archivo Excel' });
+    }
+
+    try {
+      const wb = XLSX.read(req.file.buffer, { type: 'buffer', cellDates: true });
+      const hoja = wb.Sheets[wb.SheetNames[0]];
+      const filas = XLSX.utils.sheet_to_json(hoja, { defval: '' });
+
+      let exitosos = 0;
+      const errores = [];
+
+      for (let i = 0; i < filas.length; i++) {
+        const fila = filas[i];
+        const numeroFila = i + 2;
+
+        try {
+          const nombreEmpresa = String(fila['Nombre de la Empresa'] || '').trim();
+          const nombreContacto = String(fila['Nombre de Contacto'] || '').trim();
+          const rubroNombre = String(fila['Rubro'] || '').trim();
+
+          if (!nombreEmpresa || !nombreContacto) {
+            errores.push({ fila: numeroFila, mensaje: 'Faltan campos obligatorios en esta fila (Nombre de la Empresa y Nombre de Contacto)' });
+            continue;
+          }
+
+          let rubroId = null;
+          if (rubroNombre) {
+            const sector = await sectorModel.buscarPorNombre(rubroNombre);
+            if (!sector) {
+              errores.push({ fila: numeroFila, mensaje: `El sector "${rubroNombre}" no existe` });
+              continue;
+            }
+            rubroId = sector.id;
+          }
+
+          await clienteModel.crear({
+            nombreEmpresa,
+            rubroId: rubroId || undefined,
+            direccion: String(fila['Dirección'] || '').trim() || undefined,
+            nombreContacto,
+            cargoContacto: String(fila['Cargo del Contacto'] || '').trim() || undefined,
+            telefono: String(fila['Teléfono'] || '').trim() || undefined,
+            correo: String(fila['Correo'] || '').trim() || undefined,
+            productoOfrecido: String(fila['Producto Ofrecido'] || '').trim() || undefined
+          });
+
+          exitosos++;
+        } catch (errFila) {
+          console.error(errFila);
+          errores.push({ fila: numeroFila, mensaje: 'Error inesperado al procesar esta fila' });
+        }
+      }
+
+      res.json({
+        totalFilas: filas.length,
+        exitosos,
+        fallidos: errores.length,
+        errores
+      });
+    } catch (err2) {
+      console.error(err2);
+      res.status(500).json({ mensaje: 'No se pudo leer el archivo. Confirma que sea un Excel (.xlsx) válido.' });
+    }
+  });
 });
 
 // PUT /api/clientes/:id

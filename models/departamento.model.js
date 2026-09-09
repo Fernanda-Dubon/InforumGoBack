@@ -34,6 +34,11 @@ async function buscarPorId(id) {
   return rows[0];
 }
 
+async function buscarPorNombre(nombre) {
+  const [rows] = await pool.query('SELECT id, nombre FROM departamentos WHERE nombre = ?', [nombre]);
+  return rows[0];
+}
+
 async function eliminar(id) {
   await pool.query('DELETE FROM departamentos WHERE id = ?', [id]);
 }
@@ -61,6 +66,7 @@ async function listarPosiblesJefes() {
 module.exports = { 
   listarTodos, 
   buscarPorId, 
+  buscarPorNombre,
   crear, 
   actualizar, 
   eliminar, 

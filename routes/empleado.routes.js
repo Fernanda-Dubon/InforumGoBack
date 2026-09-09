@@ -2,6 +2,11 @@ const express = require('express');
 const verificarToken = require('../middleware/verificarToken');
 const requierePermiso = require('../middleware/requierePermiso');
 const empleadoModel = require('../models/empleado.model');
+const departamentoModel = require('../models/departamento.model');
+const puestoModel = require('../models/puesto.model');
+const multer = require('multer');
+const XLSX = require('xlsx');
+const ExcelJS = require('exceljs');
 
 const router = express.Router();
 
@@ -17,6 +22,20 @@ function validarCamposObligatorios(body) {
   return null;
 }
 
+const uploadExcel = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 5 * 1024 * 1024 } // 5 MB
+});
+
+const GENEROS_VALIDOS = ['Masculino', 'Femenino'];
+const ESTADOS_VALIDOS = ['Soltero', 'Casado', 'Divorciado', 'Viudo', 'Unión libre'];
+
+function convertirFecha(valor) {
+  if (!valor) return null;
+  if (valor instanceof Date) return valor.toISOString().substring(0, 10);
+  return String(valor).substring(0, 10);
+}
+
 // GET /api/empleados
 router.get('/', verificarToken, requierePermiso('empleados.ver'), async (req, res) => {
   try {
@@ -29,8 +48,6 @@ router.get('/', verificarToken, requierePermiso('empleados.ver'), async (req, re
 });
 
 // GET /api/empleados/disponibles?usuarioId=5
-// Se usa para armar el formulario de "crear/editar usuario" (asignar empleado a un usuario),
-// así que solo requiere estar autenticado, no el permiso de ver el módulo de empleados completo.
 router.get('/disponibles', verificarToken, async (req, res) => {
   try {
     const usuarioId = req.query.usuarioId ? Number(req.query.usuarioId) : null;
@@ -39,6 +56,62 @@ router.get('/disponibles', verificarToken, async (req, res) => {
   } catch (err) {
     console.error(err);
     res.status(500).json({ mensaje: 'Error al obtener empleados disponibles' });
+  }
+});
+
+// GET /api/empleados/plantilla-importacion -> descarga la plantilla con estilo y desplegables
+// IMPORTANTE: tiene que ir ANTES de GET /:id, o Express confunde
+// "plantilla-importacion" con un ID de empleado.
+router.get('/plantilla-importacion', verificarToken, requierePermiso('empleados.crear'), async (req, res) => {
+  try {
+    const departamentos = await departamentoModel.listarTodos();
+    const nombresDepartamentos = departamentos.map(d => d.nombre).join(',');
+
+    const wb = new ExcelJS.Workbook();
+    const ws = wb.addWorksheet('Empleados');
+
+    ws.columns = [
+      { header: 'Nombre Completo', key: 'nombreCompleto', width: 28 },
+      { header: 'Identidad', key: 'identidad', width: 18 },
+      { header: 'Correo', key: 'correo', width: 26 },
+      { header: 'Teléfono', key: 'telefono', width: 14 },
+      { header: 'Fecha de Nacimiento', key: 'fechaNacimiento', width: 18 },
+      { header: 'Género', key: 'genero', width: 12 },
+      { header: 'Estado Civil', key: 'estadoCivil', width: 14 },
+      { header: 'Departamento', key: 'departamento', width: 22 },
+      { header: 'Puesto', key: 'puesto', width: 22 },
+      { header: 'Fecha de Ingreso', key: 'fechaIngreso', width: 16 },
+      { header: 'Dirección', key: 'direccion', width: 30 }
+    ];
+
+    const filaEncabezado = ws.getRow(1);
+    filaEncabezado.eachCell(cell => {
+      cell.font = { bold: true, color: { argb: 'FFFFFFFF' } };
+      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1B4E85' } };
+      cell.alignment = { vertical: 'middle', horizontal: 'center' };
+    });
+    ws.views = [{ state: 'frozen', ySplit: 1 }];
+
+    for (let fila = 2; fila <= 200; fila++) {
+      ws.getCell(`F${fila}`).dataValidation = {
+        type: 'list', allowBlank: true, formulae: ['"Masculino,Femenino"']
+      };
+      ws.getCell(`G${fila}`).dataValidation = {
+        type: 'list', allowBlank: true, formulae: ['"Soltero,Casado,Divorciado,Viudo,Unión libre"']
+      };
+      ws.getCell(`H${fila}`).dataValidation = {
+        type: 'list', allowBlank: true, formulae: [`"${nombresDepartamentos}"`]
+      };
+    }
+
+    const buffer = await wb.xlsx.writeBuffer();
+
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', 'attachment; filename="plantilla_empleados.xlsx"');
+    res.send(buffer);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ mensaje: 'Error al generar la plantilla' });
   }
 });
 
@@ -75,6 +148,107 @@ router.post('/', verificarToken, requierePermiso('empleados.crear'), async (req,
     console.error(err);
     res.status(500).json({ mensaje: 'Error al crear el empleado' });
   }
+});
+
+// POST /api/empleados/importar -> procesa el Excel subido, fila por fila
+router.post('/importar', verificarToken, requierePermiso('empleados.crear'), (req, res) => {
+  uploadExcel.single('archivo')(req, res, async (err) => {
+    if (err) {
+      return res.status(400).json({ mensaje: err.message || 'Error al subir el archivo' });
+    }
+    if (!req.file) {
+      return res.status(400).json({ mensaje: 'Debes seleccionar un archivo Excel' });
+    }
+
+    try {
+      const wb = XLSX.read(req.file.buffer, { type: 'buffer', cellDates: true });
+      const hoja = wb.Sheets[wb.SheetNames[0]];
+      const filas = XLSX.utils.sheet_to_json(hoja, { defval: '' });
+
+      let exitosos = 0;
+      const errores = [];
+
+      for (let i = 0; i < filas.length; i++) {
+        const fila = filas[i];
+        const numeroFila = i + 2;
+
+        try {
+          const nombreCompleto = String(fila['Nombre Completo'] || '').trim();
+          const identidad = String(fila['Identidad'] || '').trim();
+          const genero = String(fila['Género'] || '').trim();
+          const estadoCivil = String(fila['Estado Civil'] || '').trim();
+          const departamentoNombre = String(fila['Departamento'] || '').trim();
+          const puestoNombre = String(fila['Puesto'] || '').trim();
+          const fechaIngreso = convertirFecha(fila['Fecha de Ingreso']);
+
+          if (!nombreCompleto || !identidad || !genero || !estadoCivil || !departamentoNombre || !puestoNombre || !fechaIngreso) {
+            errores.push({ fila: numeroFila, mensaje: 'Faltan campos obligatorios en esta fila' });
+            continue;
+          }
+
+          if (!GENEROS_VALIDOS.includes(genero)) {
+            errores.push({ fila: numeroFila, mensaje: `El género "${genero}" no es válido (debe ser Masculino o Femenino)` });
+            continue;
+          }
+
+          if (!ESTADOS_VALIDOS.includes(estadoCivil)) {
+            errores.push({ fila: numeroFila, mensaje: `El estado civil "${estadoCivil}" no es válido` });
+            continue;
+          }
+
+          const departamento = await departamentoModel.buscarPorNombre(departamentoNombre);
+          if (!departamento) {
+            errores.push({ fila: numeroFila, mensaje: `El departamento "${departamentoNombre}" no existe` });
+            continue;
+          }
+
+          const puesto = await puestoModel.buscarPorNombreYDepartamento(puestoNombre, departamento.id);
+          if (!puesto) {
+            errores.push({ fila: numeroFila, mensaje: `El puesto "${puestoNombre}" no existe en el departamento "${departamentoNombre}"` });
+            continue;
+          }
+
+          const identidadExistente = await empleadoModel.buscarPorIdentidad(identidad);
+          if (identidadExistente) {
+            errores.push({ fila: numeroFila, mensaje: `Ya existe un empleado con la identidad "${identidad}"` });
+            continue;
+          }
+
+          const codigo = await empleadoModel.siguienteCodigo();
+
+          await empleadoModel.crear({
+            codigo,
+            nombreCompleto,
+            identidad,
+            correo: String(fila['Correo'] || '').trim() || null,
+            telefono: String(fila['Teléfono'] || '').trim() || null,
+            fechaNacimiento: convertirFecha(fila['Fecha de Nacimiento']),
+            genero,
+            estadoCivil,
+            departamentoId: departamento.id,
+            puestoId: puesto.id,
+            fechaIngreso,
+            direccion: String(fila['Dirección'] || '').trim() || null
+          });
+
+          exitosos++;
+        } catch (errFila) {
+          console.error(errFila);
+          errores.push({ fila: numeroFila, mensaje: 'Error inesperado al procesar esta fila' });
+        }
+      }
+
+      res.json({
+        totalFilas: filas.length,
+        exitosos,
+        fallidos: errores.length,
+        errores
+      });
+    } catch (err2) {
+      console.error(err2);
+      res.status(500).json({ mensaje: 'No se pudo leer el archivo. Confirma que sea un Excel (.xlsx) válido.' });
+    }
+  });
 });
 
 // PUT /api/empleados/:id
