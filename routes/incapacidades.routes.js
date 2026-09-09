@@ -13,7 +13,7 @@ const { fechaEsHoyOFutura } = require('../utils/validarFechas');
 const router = express.Router();
 
 const ROLES_VEN_TODO = ['Admin', 'RRHH'];
-const TIPOS_VALIDOS = ['Enfermedad', 'Accidente laboral', 'Accidente externo'];
+const TIPOS_VALIDOS = ['Enfermedad', 'Accidente laboral', 'Accidente externo', 'Maternidad'];
 
 async function departamentosLideradosPor(usuarioId) {
   const departamentos = await departamentoModel.listarPorJefe(usuarioId);
