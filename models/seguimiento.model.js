@@ -23,7 +23,8 @@ async function buscarPorId(id) {
 // La agenda: todos los seguimientos Pendientes, ordenados por fecha más próxima primero.
 async function listarPendientes() {
   const [rows] = await pool.query(
-    `SELECT s.*, c.nombre_empresa, c.telefono, c.correo
+    `SELECT s.*, c.nombre_empresa, c.telefono, c.correo,
+      (SELECT MAX(i.fecha) FROM interacciones_cliente i WHERE i.cliente_id = c.id) AS ultimo_contacto
      FROM seguimientos s
      JOIN clientes c ON c.id = s.cliente_id
      WHERE s.estado = 'Pendiente'
