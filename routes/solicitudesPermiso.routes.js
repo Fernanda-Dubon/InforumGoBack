@@ -229,7 +229,7 @@ router.put(
 // PUT /api/solicitudes-permiso/:id -> editar (solo si sigue Pendiente y es propia)
 router.put('/:id', verificarToken, requierePermiso('permisos.editar'), async (req, res) => {
   try {
-    const { fechaInicio, fechaFin, horario, motivo } = req.body;
+    const { fechaInicio, fechaFin, horario, motivo, comentario } = req.body;
 
     if (!fechaInicio || !fechaFin || !horario || !motivo) {
       return res.status(400).json({ mensaje: 'Todos los campos son obligatorios' });

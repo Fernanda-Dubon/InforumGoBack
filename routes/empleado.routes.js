@@ -22,6 +22,25 @@ function validarCamposObligatorios(body) {
   return null;
 }
 
+const REGEX_CORREO = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+// Solo números (permitiendo espacios/guiones de formato), con un mínimo de dígitos reales.
+function esTelefonoValido(valor) {
+  if (!valor) return true; // el teléfono es opcional
+  const soloDigitos = valor.replace(/\D/g, '');
+  return /^[0-9\s-]+$/.test(valor) && soloDigitos.length >= 8;
+}
+
+function esIdentidadValida(valor) {
+  const soloDigitos = valor.replace(/\D/g, '');
+  return /^[0-9\s-]+$/.test(valor) && soloDigitos.length >= 13;
+}
+
+function esCorreoValido(valor) {
+  if (!valor) return true; // el correo es opcional
+  return REGEX_CORREO.test(valor);
+}
+
 const uploadExcel = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 5 * 1024 * 1024 } // 5 MB
@@ -135,6 +154,16 @@ router.post('/', verificarToken, requierePermiso('empleados.crear'), async (req,
       return res.status(400).json({ mensaje: `El campo "${campoFaltante}" es obligatorio` });
     }
 
+    if (!esIdentidadValida(req.body.identidad)) {
+      return res.status(400).json({ mensaje: 'La identidad debe contener solo números, con al menos 13 dígitos' });
+    }
+    if (!esTelefonoValido(req.body.telefono)) {
+      return res.status(400).json({ mensaje: 'El teléfono debe contener solo números, con al menos 8 dígitos' });
+    }
+    if (!esCorreoValido(req.body.correo)) {
+      return res.status(400).json({ mensaje: 'El correo electrónico no es válido' });
+    }
+
     const identidadExistente = await empleadoModel.buscarPorIdentidad(req.body.identidad);
     if (identidadExistente) {
       return res.status(409).json({ mensaje: 'Ya existe un empleado con esa identidad' });
@@ -183,6 +212,23 @@ router.post('/importar', verificarToken, requierePermiso('empleados.crear'), (re
 
           if (!nombreCompleto || !identidad || !genero || !estadoCivil || !departamentoNombre || !puestoNombre || !fechaIngreso) {
             errores.push({ fila: numeroFila, mensaje: 'Faltan campos obligatorios en esta fila' });
+            continue;
+          }
+
+          if (!esIdentidadValida(identidad)) {
+            errores.push({ fila: numeroFila, mensaje: 'La identidad debe contener solo números, con al menos 13 dígitos' });
+            continue;
+          }
+
+          const telefonoFila = String(fila['Teléfono'] || '').trim();
+          if (!esTelefonoValido(telefonoFila)) {
+            errores.push({ fila: numeroFila, mensaje: 'El teléfono debe contener solo números, con al menos 8 dígitos' });
+            continue;
+          }
+
+          const correoFila = String(fila['Correo'] || '').trim();
+          if (!esCorreoValido(correoFila)) {
+            errores.push({ fila: numeroFila, mensaje: 'El correo electrónico no es válido' });
             continue;
           }
 
@@ -257,6 +303,16 @@ router.put('/:id', verificarToken, requierePermiso('empleados.editar'), async (r
     const campoFaltante = validarCamposObligatorios(req.body);
     if (campoFaltante) {
       return res.status(400).json({ mensaje: `El campo "${campoFaltante}" es obligatorio` });
+    }
+
+    if (!esIdentidadValida(req.body.identidad)) {
+      return res.status(400).json({ mensaje: 'La identidad debe contener solo números, con al menos 13 dígitos' });
+    }
+    if (!esTelefonoValido(req.body.telefono)) {
+      return res.status(400).json({ mensaje: 'El teléfono debe contener solo números, con al menos 8 dígitos' });
+    }
+    if (!esCorreoValido(req.body.correo)) {
+      return res.status(400).json({ mensaje: 'El correo electrónico no es válido' });
     }
 
     await empleadoModel.actualizar(req.params.id, req.body);
