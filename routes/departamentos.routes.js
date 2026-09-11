@@ -67,15 +67,33 @@ router.put('/:id', verificarToken, requierePermiso('departamentos.editar'), asyn
   }
 });
 
+// Traduce el nombre de la tabla que MySQL menciona en el error a un texto
+// claro para la persona — así el aviso dice exactamente cuál es la causa
+// real, en vez de listar las 2 posibilidades juntas "por si acaso".
+function motivoNoSePuedeEliminar(sqlMessage) {
+  const coincidencia = /"[^"]+"\.\s*"([^"]+)"/.exec(sqlMessage || '');
+  const tabla = coincidencia ? coincidencia[1] : '';
+
+  switch (tabla) {
+    case 'puestos':
+      return 'tiene puestos definidos dentro de él';
+    case 'empleados':
+      return 'tiene empleados asignados';
+    default:
+      return 'tiene información asociada en otro módulo';
+  }
+}
+
 router.delete('/:id', verificarToken, requierePermiso('departamentos.eliminar'), async (req, res) => {
   try {
     await departamentoModel.eliminar(req.params.id);
     res.json({ mensaje: 'Departamento eliminado correctamente' });
   } catch (err) {
-    // ER_ROW_IS_REFERENCED_2 = MySQL bloqueó el borrado por el ON DELETE RESTRICT
+    // ER_ROW_IS_REFERENCED_2 = MySQL bloqueó el borrado por el ON DELETE RESTRICT.
     if (err.code === 'ER_ROW_IS_REFERENCED_2') {
+      const motivo = motivoNoSePuedeEliminar(err.sqlMessage);
       return res.status(409).json({
-        mensaje: 'No se puede eliminar: este departamento tiene puestos o empleados asociados'
+        mensaje: `No se puede eliminar: este departamento ${motivo}. Elimina o reasigna esos registros primero.`
       });
     }
     console.error(err);

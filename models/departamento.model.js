@@ -53,12 +53,13 @@ async function listarPorJefe(usuarioId) {
   return rows;
 }
 
+//r.nombre IN ('Jefe de área', 'RRHH', 'Admin') AND
 async function listarPosiblesJefes() {
   const [rows] = await pool.query(
     `SELECT u.id, u.nombre, u.email, r.nombre AS rol_nombre
      FROM usuarios u
      JOIN roles r ON r.id = u.rol_id
-     WHERE r.nombre IN ('Jefe de área', 'RRHH', 'Admin') AND u.activo = 1
+     WHERE u.activo = 1  
      ORDER BY u.nombre`
   );
   return rows;

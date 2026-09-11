@@ -127,6 +127,14 @@ router.delete('/:id', verificarToken, requierePermiso('compensatorios.eliminar')
       return res.status(409).json({ mensaje: 'No se puede eliminar un día compensatorio que ya fue usado' });
     }
 
+    // No se puede canjear en la misma fecha del feriado que ya se trabajó —
+    // ese día se pagó/trabajó, no se puede "descansar" en él a la vez.
+    const fechaFeriado = new Date(registro.fecha_feriado_trabajado).toISOString().substring(0, 10);
+    const fechaUsoComparar = new Date(fechaUso).toISOString().substring(0, 10);
+    if (fechaFeriado === fechaUsoComparar) {
+      return res.status(400).json({ mensaje: 'No puedes canjear el día compensatorio en la misma fecha del feriado trabajado' });
+    }
+
     if (!ROLES_VEN_TODO.includes(req.usuario.rolNombre)) {
       const idsLiderados = await departamentosLideradosPor(req.usuario.id);
       if (!idsLiderados.includes(registro.departamento_id)) {

@@ -18,6 +18,20 @@ function validarCamposObligatorios(body) {
   return null;
 }
 
+const REGEX_CORREO = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+// Solo números (permitiendo espacios/guiones de formato), con un mínimo de dígitos reales.
+function esTelefonoValido(valor) {
+  if (!valor) return true; // el teléfono es opcional
+  const soloDigitos = String(valor).replace(/\D/g, '');
+  return /^[0-9\s-]+$/.test(valor) && soloDigitos.length >= 8;
+}
+
+function esCorreoValido(valor) {
+  if (!valor) return true; // el correo es opcional
+  return REGEX_CORREO.test(valor);
+}
+
 const uploadExcel = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 5 * 1024 * 1024 } // 5 MB
@@ -64,9 +78,22 @@ router.get('/plantilla-importacion', verificarToken, requierePermiso('clientes.c
     });
     ws.views = [{ state: 'frozen', ySplit: 1 }];
 
+        const CARGOS = ['Gerente General', 'Jefe de Operaciones', 'Jefe de IT', 'Finanzas', 'Ventas', 'Otro'];
+    const PRODUCTOS = ['SAP', 'Lynx', 'Mobily', 'Horas consultoría', 'Otro'];
+
     for (let fila = 2; fila <= 200; fila++) {
       ws.getCell(`B${fila}`).dataValidation = {
         type: 'list', allowBlank: true, formulae: [`"${nombresSectores}"`]
+      };
+      // Cargo del Contacto (columna E) y Producto Ofrecido (columna H): se
+      // permite escribir libremente además del desplegable (showErrorMessage
+      // false), para que la opción "Otro" siga funcionando como texto libre,
+      // igual que en el formulario web.
+      ws.getCell(`E${fila}`).dataValidation = {
+        type: 'list', allowBlank: true, showErrorMessage: false, formulae: [`"${CARGOS.join(',')}"`]
+      };
+      ws.getCell(`H${fila}`).dataValidation = {
+        type: 'list', allowBlank: true, showErrorMessage: false, formulae: [`"${PRODUCTOS.join(',')}"`]
       };
     }
 
@@ -99,6 +126,13 @@ router.post('/', verificarToken, requierePermiso('clientes.crear'), async (req, 
     const campoFaltante = validarCamposObligatorios(req.body);
     if (campoFaltante) {
       return res.status(400).json({ mensaje: `El campo "${campoFaltante}" es obligatorio` });
+    }
+
+    if (!esTelefonoValido(req.body.telefono)) {
+      return res.status(400).json({ mensaje: 'El teléfono debe contener solo números, con al menos 8 dígitos' });
+    }
+    if (!esCorreoValido(req.body.correo)) {
+      return res.status(400).json({ mensaje: 'El correo electrónico no es válido' });
     }
 
     const id = await clienteModel.crear(req.body);
@@ -141,6 +175,18 @@ router.post('/importar', verificarToken, requierePermiso('clientes.crear'), (req
             continue;
           }
 
+          const telefonoFila = String(fila['Teléfono'] || '').trim();
+          if (!esTelefonoValido(telefonoFila)) {
+            errores.push({ fila: numeroFila, mensaje: 'El teléfono debe contener solo números, con al menos 8 dígitos' });
+            continue;
+          }
+
+          const correoFila = String(fila['Correo'] || '').trim();
+          if (!esCorreoValido(correoFila)) {
+            errores.push({ fila: numeroFila, mensaje: 'El correo electrónico no es válido' });
+            continue;
+          }
+
           let rubroId = null;
           if (rubroNombre) {
             const sector = await sectorModel.buscarPorNombre(rubroNombre);
@@ -157,8 +203,8 @@ router.post('/importar', verificarToken, requierePermiso('clientes.crear'), (req
             direccion: String(fila['Dirección'] || '').trim() || undefined,
             nombreContacto,
             cargoContacto: String(fila['Cargo del Contacto'] || '').trim() || undefined,
-            telefono: String(fila['Teléfono'] || '').trim() || undefined,
-            correo: String(fila['Correo'] || '').trim() || undefined,
+            telefono: telefonoFila || undefined,
+            correo: correoFila || undefined,
             productoOfrecido: String(fila['Producto Ofrecido'] || '').trim() || undefined
           });
 
@@ -190,6 +236,13 @@ router.put('/:id', verificarToken, requierePermiso('clientes.editar'), async (re
       return res.status(400).json({ mensaje: `El campo "${campoFaltante}" es obligatorio` });
     }
 
+    if (!esTelefonoValido(req.body.telefono)) {
+      return res.status(400).json({ mensaje: 'El teléfono debe contener solo números, con al menos 8 dígitos' });
+    }
+    if (!esCorreoValido(req.body.correo)) {
+      return res.status(400).json({ mensaje: 'El correo electrónico no es válido' });
+    }
+
     await clienteModel.actualizar(req.params.id, req.body);
     res.json({ mensaje: 'Cliente actualizado correctamente' });
   } catch (err) {
@@ -214,12 +267,38 @@ router.put('/:id/estado', verificarToken, requierePermiso(req => req.body.activo
   }
 });
 
+// Traduce el nombre de la tabla que MySQL menciona en el error a un texto
+// claro para la persona — así el aviso dice exactamente cuál es la causa
+// real, en vez de listar las 3 posibilidades juntas "por si acaso".
+function motivoNoSePuedeEliminar(sqlMessage) {
+  const coincidencia = /"[^"]+"\.\s*"([^"]+)"/.exec(sqlMessage || '');
+  const tabla = coincidencia ? coincidencia[1] : '';
+
+  switch (tabla) {
+    case 'interacciones_cliente':
+      return 'tiene interacciones registradas en su historial';
+    case 'seguimientos':
+      return 'tiene seguimientos programados o registrados';
+    case 'envios_correo_destinatarios':
+      return 'ya recibió correos de una campaña de Envíos';
+    default:
+      return 'tiene información asociada en otro módulo';
+  }
+}
+
 // DELETE /api/clientes/:id
 router.delete('/:id', verificarToken, requierePermiso('clientes.eliminar'), async (req, res) => {
   try {
     await clienteModel.eliminar(req.params.id);
     res.json({ mensaje: 'Cliente eliminado correctamente' });
   } catch (err) {
+    // ER_ROW_IS_REFERENCED_2 = MySQL bloqueó el borrado por el ON DELETE RESTRICT.
+    if (err.code === 'ER_ROW_IS_REFERENCED_2') {
+      const motivo = motivoNoSePuedeEliminar(err.sqlMessage);
+      return res.status(409).json({
+        mensaje: `No se puede eliminar: este cliente ${motivo}. Puedes inactivarlo en su lugar.`
+      });
+    }
     console.error(err);
     res.status(500).json({ mensaje: 'Error al eliminar el cliente' });
   }

@@ -3,6 +3,7 @@ const bcrypt = require('bcrypt');
 const verificarToken = require('../middleware/verificarToken');
 const requierePermiso = require('../middleware/requierePermiso');
 const usuarioModel = require('../models/usuario.model');
+const REGEX_CORREO = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 const router = express.Router();
 
@@ -38,6 +39,10 @@ router.post('/', verificarToken, requierePermiso('usuarios.crear'), async (req, 
       return res.status(400).json({ mensaje: 'Nombre, email, contraseña y rol son obligatorios' });
     }
 
+    if (!REGEX_CORREO.test(email.trim())) {
+      return res.status(400).json({ mensaje: 'El correo electrónico no es válido' });
+    }
+
     if (password.length < 8) {
       return res.status(400).json({ mensaje: 'La contraseña debe tener al menos 8 caracteres' });
     }
@@ -63,6 +68,10 @@ router.put('/:id', verificarToken, requierePermiso('usuarios.editar'), async (re
 
     if (!nombre || !email || !rolId) {
       return res.status(400).json({ mensaje: 'Nombre, email y rol son obligatorios' });
+    }
+
+    if (!REGEX_CORREO.test(email.trim())) {
+      return res.status(400).json({ mensaje: 'El correo electrónico no es válido' });
     }
 
     await usuarioModel.actualizar(req.params.id, nombre.trim(), email.trim().toLowerCase(), rolId, empleadoId);
