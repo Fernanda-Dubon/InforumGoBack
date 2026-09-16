@@ -366,14 +366,28 @@ router.delete('/:id', verificarToken, requierePermiso('vacaciones.eliminar'), as
       return res.status(409).json({ mensaje: 'Solo se pueden eliminar solicitudes en estado Pendiente' });
     }
 
-    if (!ROLES_VEN_TODO.includes(req.usuario.rolNombre)) {
-      const empleado = await obtenerEmpleadoDeUsuario(req.usuario.id);
-      if (!empleado || empleado.id !== solicitud.empleado_id) {
-        return res.status(403).json({ mensaje: 'Solo puedes eliminar tus propias solicitudes' });
-      }
+    const miEmpleado = await obtenerEmpleadoDeUsuario(req.usuario.id);
+    const esPropia = miEmpleado && miEmpleado.id === solicitud.empleado_id;
+
+    if (!ROLES_VEN_TODO.includes(req.usuario.rolNombre) && !esPropia) {
+      return res.status(403).json({ mensaje: 'Solo puedes eliminar tus propias solicitudes' });
     }
 
     await vacacionModel.eliminar(req.params.id);
+
+    if (!esPropia) {
+      const correoEmpleado = await vacacionModel.obtenerCorreoUsuarioDelEmpleado(solicitud.empleado_id);
+      if (correoEmpleado) {
+        await enviarCorreo(
+          [correoEmpleado],
+          'Tu solicitud de vacaciones fue eliminada',
+          `<p>Hola ${solicitud.nombre_completo},</p>
+           <p>Tu solicitud de vacaciones del <strong>${solicitud.fecha_inicio}</strong> al <strong>${solicitud.fecha_fin}</strong> fue eliminada por un administrador.</p>
+           <p>Si tienes dudas sobre esto, contacta a RRHH.</p>`
+        );
+      }
+    }
+
     res.json({ mensaje: 'Solicitud eliminada correctamente' });
   } catch (err) {
     console.error(err);

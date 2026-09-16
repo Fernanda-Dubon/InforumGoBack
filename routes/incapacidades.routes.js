@@ -407,17 +407,30 @@ router.delete('/:id', verificarToken, requierePermiso('incapacidades.eliminar'),
       return res.status(409).json({ mensaje: 'Solo se pueden eliminar incapacidades en estado Pendiente' });
     }
 
-    if (!ROLES_VEN_TODO.includes(req.usuario.rolNombre)) {
-      const empleado = await obtenerEmpleadoDeUsuario(req.usuario.id);
-      if (!empleado || empleado.id !== incapacidad.empleado_id) {
-        return res.status(403).json({ mensaje: 'Solo puedes eliminar tus propias incapacidades' });
-      }
+    const miEmpleado = await obtenerEmpleadoDeUsuario(req.usuario.id);
+    const esPropia = miEmpleado && miEmpleado.id === incapacidad.empleado_id;
+
+    if (!ROLES_VEN_TODO.includes(req.usuario.rolNombre) && !esPropia) {
+      return res.status(403).json({ mensaje: 'Solo puedes eliminar tus propias incapacidades' });
     }
 
     await incapacidadModel.eliminar(req.params.id);
 
     if (incapacidad.archivo_ruta) {
       await eliminarEvidencia(incapacidad.archivo_ruta);
+    }
+
+    if (!esPropia) {
+      const correoEmpleado = await incapacidadModel.obtenerCorreoUsuarioDelEmpleado(incapacidad.empleado_id);
+      if (correoEmpleado) {
+        await enviarCorreo(
+          [correoEmpleado],
+          'Tu incapacidad fue eliminada',
+          `<p>Hola ${incapacidad.nombre_completo},</p>
+           <p>Tu incapacidad N.º <strong>${incapacidad.numero_incapacidad}</strong> del <strong>${incapacidad.fecha_inicio}</strong> al <strong>${incapacidad.fecha_fin}</strong> fue eliminada por un administrador.</p>
+           <p>Si tienes dudas sobre esto, contacta a RRHH.</p>`
+        );
+      }
     }
 
     res.json({ mensaje: 'Incapacidad eliminada correctamente' });
