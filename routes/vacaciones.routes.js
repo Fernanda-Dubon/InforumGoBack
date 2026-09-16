@@ -5,6 +5,7 @@ const vacacionModel = require('../models/vacaciones.model');
 const departamentoModel = require('../models/departamento.model');
 const empleadoModel = require('../models/empleado.model');
 const feriadoModel = require('../models/feriado.model');
+const disponibilidadModel = require('../models/disponibilidad.model');
 const { obtenerEmpleadoDeUsuario } = require('../models/usuario.model');
 const { enviarCorreo } = require('../utils/mailer');
 const { fechaEsHoyOFutura } = require('../utils/validarFechas');
@@ -16,6 +17,10 @@ const ROLES_VEN_TODO = ['Admin', 'RRHH'];
 async function departamentosLideradosPor(usuarioId) {
   const departamentos = await departamentoModel.listarPorJefe(usuarioId);
   return departamentos.map(d => d.id);
+}
+
+function formatearFecha(fecha) {
+  return new Date(fecha).toISOString().substring(0, 10);
 }
 
 // GET /api/vacaciones/mi-perfil-empleado
@@ -193,6 +198,13 @@ router.post('/', verificarToken, requierePermiso('vacaciones.crear'), async (req
       });
     }
 
+    const conflicto = await disponibilidadModel.existeTraslape(empleado.id, fechaInicio, fechaFin);
+    if (conflicto) {
+      return res.status(409).json({
+        mensaje: `Ya tienes un(a) ${conflicto.tipo} registrado(a) del ${formatearFecha(conflicto.fecha_inicio)} al ${formatearFecha(conflicto.fecha_fin)} que se traslapa con estas fechas.`
+      });
+    }
+
     const id = await vacacionModel.crear({
       empleadoId: empleado.id,
       fechaInicio,
@@ -256,7 +268,15 @@ router.put(
             mensaje: `Ya no hay saldo suficiente: disponible ${saldo.diasDisponibles} días, la solicitud pide ${solicitud.dias_solicitados}`
           });
         }
-      }
+        const conflicto = await disponibilidadModel.existeTraslape(
+          solicitud.empleado_id, solicitud.fecha_inicio, solicitud.fecha_fin, { tabla: 'vacaciones', id: solicitud.id }
+        );
+        if (conflicto) {
+          return res.status(409).json({
+            mensaje: `No se puede aprobar: ya existe un(a) ${conflicto.tipo} activo(a) del ${formatearFecha(conflicto.fecha_inicio)} al ${formatearFecha(conflicto.fecha_fin)} que se traslapa.`
+          });
+        }
+      }      
 
       await vacacionModel.actualizarEstado(req.params.id, estado, req.usuario.id, comentario);
 
@@ -316,6 +336,15 @@ router.put('/:id', verificarToken, requierePermiso('vacaciones.editar'), async (
     if (diasSolicitados > saldo.diasDisponibles) {
       return res.status(400).json({
         mensaje: `Solo tienes ${saldo.diasDisponibles} días disponibles y estás solicitando ${diasSolicitados}`
+      });
+    }
+
+    const conflicto = await disponibilidadModel.existeTraslape(
+      empleado.id, fechaInicio, fechaFin, { tabla: 'vacaciones', id: req.params.id }
+    );
+    if (conflicto) {
+      return res.status(409).json({
+        mensaje: `Ya tienes un(a) ${conflicto.tipo} registrado(a) del ${formatearFecha(conflicto.fecha_inicio)} al ${formatearFecha(conflicto.fecha_fin)} que se traslapa con estas fechas.`
       });
     }
 

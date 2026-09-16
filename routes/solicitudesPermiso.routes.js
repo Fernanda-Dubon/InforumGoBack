@@ -3,6 +3,7 @@ const verificarToken = require('../middleware/verificarToken');
 const requierePermiso = require('../middleware/requierePermiso');
 const solicitudModel = require('../models/solicitudPermiso.model');
 const departamentoModel = require('../models/departamento.model');
+const disponibilidadModel = require('../models/disponibilidad.model');
 const empleadoModel = require('../models/empleado.model');
 const { obtenerEmpleadoDeUsuario } = require('../models/usuario.model');
 const { enviarCorreo } = require('../utils/mailer');
@@ -16,6 +17,10 @@ const ROLES_VEN_TODO = ['Admin', 'RRHH'];
 async function departamentosLideradosPor(usuarioId) {
   const departamentos = await departamentoModel.listarPorJefe(usuarioId);
   return departamentos.map(d => d.id);
+}
+
+function formatearFecha(fecha) {
+  return new Date(fecha).toISOString().substring(0, 10);
 }
 
 // GET /api/solicitudes-permiso/mi-perfil-empleado
@@ -138,6 +143,13 @@ router.post('/', verificarToken, requierePermiso('permisos.crear'), async (req, 
       return res.status(403).json({ mensaje: 'Tu usuario no tiene un empleado vinculado' });
     }
 
+    const conflicto = await disponibilidadModel.existeTraslape(empleado.id, fechaInicio, fechaFin);
+    if (conflicto) {
+      return res.status(409).json({
+        mensaje: `Ya tienes un(a) ${conflicto.tipo} registrado(a) del ${formatearFecha(conflicto.fecha_inicio)} al ${formatearFecha(conflicto.fecha_fin)} que se traslapa con estas fechas.`
+      });
+    }
+
     const id = await solicitudModel.crear({
       empleadoId: empleado.id,
       fechaInicio,
@@ -200,6 +212,17 @@ router.put(
         }
       }
 
+      if (estado === 'Aprobado') {
+        const conflicto = await disponibilidadModel.existeTraslape(
+          solicitud.empleado_id, solicitud.fecha_inicio, solicitud.fecha_fin, { tabla: 'permiso', id: solicitud.id }
+        );
+        if (conflicto) {
+          return res.status(409).json({
+            mensaje: `No se puede aprobar: ya existe un(a) ${conflicto.tipo} activo(a) del ${formatearFecha(conflicto.fecha_inicio)} al ${formatearFecha(conflicto.fecha_fin)} que se traslapa.`
+          });
+        }
+      }
+
       await solicitudModel.actualizarEstado(req.params.id, estado, req.usuario.id, comentario);
 
       // ---- Notificar por correo al empleado ----
@@ -256,6 +279,15 @@ router.put('/:id', verificarToken, requierePermiso('permisos.editar'), async (re
     const empleado = await obtenerEmpleadoDeUsuario(req.usuario.id);
     if (!empleado || empleado.id !== solicitud.empleado_id) {
       return res.status(403).json({ mensaje: 'Solo puedes editar tus propias solicitudes' });
+    }
+
+    const conflicto = await disponibilidadModel.existeTraslape(
+      solicitud.empleado_id, fechaInicio, fechaFin, { tabla: 'permiso', id: req.params.id }
+    );
+    if (conflicto) {
+      return res.status(409).json({
+        mensaje: `Ya tienes un(a) ${conflicto.tipo} registrado(a) del ${formatearFecha(conflicto.fecha_inicio)} al ${formatearFecha(conflicto.fecha_fin)} que se traslapa con estas fechas.`
+      });
     }
 
     await solicitudModel.actualizar(req.params.id, { fechaInicio, fechaFin, horario, motivo, comentario });

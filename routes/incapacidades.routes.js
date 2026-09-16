@@ -5,6 +5,7 @@ const requierePermiso = require('../middleware/requierePermiso');
 const uploadIncapacidad = require('../middleware/uploadIncapacidad');
 const incapacidadModel = require('../models/incapacidad.model');
 const departamentoModel = require('../models/departamento.model');
+const disponibilidadModel = require('../models/disponibilidad.model');
 const empleadoModel = require('../models/empleado.model');
 const { obtenerEmpleadoDeUsuario } = require('../models/usuario.model');
 const { enviarCorreo } = require('../utils/mailer');
@@ -18,6 +19,10 @@ const TIPOS_VALIDOS = ['Enfermedad', 'Accidente laboral', 'Accidente externo', '
 async function departamentosLideradosPor(usuarioId) {
   const departamentos = await departamentoModel.listarPorJefe(usuarioId);
   return departamentos.map(d => d.id);
+}
+
+function formatearFecha(fecha) {
+  return new Date(fecha).toISOString().substring(0, 10);
 }
 
 async function puedeVerRegistro(req, incapacidad) {
@@ -189,6 +194,14 @@ router.post('/', verificarToken, requierePermiso('incapacidades.crear'), (req, r
         return res.status(409).json({ mensaje: 'Ya tienes una incapacidad registrada con este número' });
       }
 
+      const conflicto = await disponibilidadModel.existeTraslape(empleado.id, fechaInicio, fechaFin);
+      if (conflicto) {
+        await eliminarEvidencia(req.file.filename);
+        return res.status(409).json({
+          mensaje: `Ya tienes un(a) ${conflicto.tipo} registrado(a) del ${formatearFecha(conflicto.fecha_inicio)} al ${formatearFecha(conflicto.fecha_fin)} que se traslapa con estas fechas.`
+        });
+      }
+
       const id = await incapacidadModel.crear({
         empleadoId: empleado.id,
         tipoIncapacidad,
@@ -249,6 +262,17 @@ router.put(
         const idsLiderados = await departamentosLideradosPor(req.usuario.id);
         if (!idsLiderados.includes(incapacidad.departamento_id)) {
           return res.status(403).json({ mensaje: 'Solo puedes aprobar o rechazar incapacidades de tu propio departamento' });
+        }
+      }
+
+      if (estado === 'Aprobado') {
+        const conflicto = await disponibilidadModel.existeTraslape(
+          incapacidad.empleado_id, incapacidad.fecha_inicio, incapacidad.fecha_fin, { tabla: 'incapacidad', id: incapacidad.id }
+        );
+        if (conflicto) {
+          return res.status(409).json({
+            mensaje: `No se puede aprobar: ya existe un(a) ${conflicto.tipo} activo(a) del ${formatearFecha(conflicto.fecha_inicio)} al ${formatearFecha(conflicto.fecha_fin)} que se traslapa.`
+          });
         }
       }
 
@@ -327,6 +351,16 @@ router.put('/:id', verificarToken, requierePermiso('incapacidades.editar'), (req
       if (duplicado) {
         if (req.file) await eliminarEvidencia(req.file.filename);
         return res.status(409).json({ mensaje: 'Ya tienes una incapacidad registrada con este número' });
+      }
+
+      const conflicto = await disponibilidadModel.existeTraslape(
+        empleado.id, fechaInicio, fechaFin, { tabla: 'incapacidad', id: req.params.id }
+      );
+      if (conflicto) {
+        if (req.file) await eliminarEvidencia(req.file.filename);
+        return res.status(409).json({
+          mensaje: `Ya tienes un(a) ${conflicto.tipo} registrado(a) del ${formatearFecha(conflicto.fecha_inicio)} al ${formatearFecha(conflicto.fecha_fin)} que se traslapa con estas fechas.`
+        });
       }
 
       const archivoAnterior = incapacidad.archivo_ruta;
