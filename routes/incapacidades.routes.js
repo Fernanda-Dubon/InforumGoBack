@@ -5,28 +5,31 @@ const requierePermiso = require('../middleware/requierePermiso');
 const uploadIncapacidad = require('../middleware/uploadIncapacidad');
 const incapacidadModel = require('../models/incapacidad.model');
 const departamentoModel = require('../models/departamento.model');
-const disponibilidadModel = require('../models/disponibilidad.model');
 const empleadoModel = require('../models/empleado.model');
+const disponibilidadModel = require('../models/disponibilidad.model');
 const { obtenerEmpleadoDeUsuario } = require('../models/usuario.model');
 const { enviarCorreo } = require('../utils/mailer');
 const { fechaEsHoyOFutura } = require('../utils/validarFechas');
 
 const router = express.Router();
 
-const ROLES_VEN_TODO = ['Admin', 'RRHH'];
 const TIPOS_VALIDOS = ['Enfermedad', 'Accidente laboral', 'Accidente externo', 'Maternidad'];
 
-async function departamentosLideradosPor(usuarioId) {
-  const departamentos = await departamentoModel.listarPorJefe(usuarioId);
-  return departamentos.map(d => d.id);
+function veTodaLaEmpresa(req) {
+  return (req.usuario.permisos || []).includes('general.ver_toda_empresa');
 }
 
 function formatearFecha(fecha) {
   return new Date(fecha).toISOString().substring(0, 10);
 }
 
+async function departamentosLideradosPor(usuarioId) {
+  const departamentos = await departamentoModel.listarPorJefe(usuarioId);
+  return departamentos.map(d => d.id);
+}
+
 async function puedeVerRegistro(req, incapacidad) {
-  if (ROLES_VEN_TODO.includes(req.usuario.rolNombre)) return true;
+  if (veTodaLaEmpresa(req)) return true;
 
   const idsLiderados = await departamentosLideradosPor(req.usuario.id);
   if (idsLiderados.includes(incapacidad.departamento_id)) return true;
@@ -35,15 +38,11 @@ async function puedeVerRegistro(req, incapacidad) {
   return !!empleado && empleado.id === incapacidad.empleado_id;
 }
 
-// Borra un archivo de Cloudinary (se usa tanto si hay que limpiar un archivo
-// subido de más, como al reemplazar o eliminar una incapacidad).
 async function eliminarEvidencia(publicId) {
   if (!publicId) return;
   await cloudinary.uploader.destroy(publicId, { resource_type: 'image', type: 'authenticated' }).catch(() => {});
 }
 
-// Genera una URL temporal y firmada para ver/descargar el archivo — nunca se
-// expone la evidencia como link público permanente.
 function urlFirmada(publicId) {
   return cloudinary.url(publicId, {
     resource_type: 'image',
@@ -68,7 +67,7 @@ router.get('/mi-perfil-empleado', verificarToken, async (req, res) => {
 
 router.get('/', verificarToken, requierePermiso('incapacidades.ver'), async (req, res) => {
   try {
-    if (ROLES_VEN_TODO.includes(req.usuario.rolNombre)) {
+    if (veTodaLaEmpresa(req)) {
       return res.json(await incapacidadModel.listarTodas());
     }
 
@@ -90,7 +89,7 @@ router.get('/empleado/:empleadoId', verificarToken, requierePermiso('incapacidad
   try {
     const empleadoId = Number(req.params.empleadoId);
 
-    if (ROLES_VEN_TODO.includes(req.usuario.rolNombre)) {
+    if (veTodaLaEmpresa(req)) {
       return res.json(await incapacidadModel.listarPorEmpleado(empleadoId));
     }
 
@@ -128,7 +127,6 @@ router.get('/:id', verificarToken, requierePermiso('incapacidades.ver'), async (
   }
 });
 
-// GET /api/incapacidades/:id/archivo -> redirige a una URL firmada y temporal de Cloudinary
 router.get('/:id/archivo', verificarToken, requierePermiso('incapacidades.ver'), async (req, res) => {
   try {
     const incapacidad = await incapacidadModel.buscarPorId(req.params.id);
@@ -210,7 +208,7 @@ router.post('/', verificarToken, requierePermiso('incapacidades.crear'), (req, r
         fechaFin,
         diagnostico: diagnostico.trim(),
         archivoNombre: req.file.originalname,
-        archivoRuta: req.file.filename, // public_id de Cloudinary
+        archivoRuta: req.file.filename,
         archivoMime: req.file.mimetype,
         creadoPorUsuarioId: req.usuario.id
       });
@@ -258,7 +256,7 @@ router.put(
         return res.status(403).json({ mensaje: 'No puedes aprobar o rechazar tu propia incapacidad. Debe hacerlo otro usuario de RRHH o Administración.' });
       }
 
-      if (!ROLES_VEN_TODO.includes(req.usuario.rolNombre)) {
+      if (!veTodaLaEmpresa(req)) {
         const idsLiderados = await departamentosLideradosPor(req.usuario.id);
         if (!idsLiderados.includes(incapacidad.departamento_id)) {
           return res.status(403).json({ mensaje: 'Solo puedes aprobar o rechazar incapacidades de tu propio departamento' });
@@ -410,8 +408,11 @@ router.delete('/:id', verificarToken, requierePermiso('incapacidades.eliminar'),
     const miEmpleado = await obtenerEmpleadoDeUsuario(req.usuario.id);
     const esPropia = miEmpleado && miEmpleado.id === incapacidad.empleado_id;
 
-    if (!ROLES_VEN_TODO.includes(req.usuario.rolNombre) && !esPropia) {
-      return res.status(403).json({ mensaje: 'Solo puedes eliminar tus propias incapacidades' });
+    if (!veTodaLaEmpresa(req) && !esPropia) {
+      const idsLiderados = await departamentosLideradosPor(req.usuario.id);
+      if (!idsLiderados.includes(incapacidad.departamento_id)) {
+        return res.status(403).json({ mensaje: 'Solo puedes eliminar tus propias incapacidades, o las de tu propio departamento' });
+      }
     }
 
     await incapacidadModel.eliminar(req.params.id);
@@ -427,7 +428,7 @@ router.delete('/:id', verificarToken, requierePermiso('incapacidades.eliminar'),
           [correoEmpleado],
           'Tu incapacidad fue eliminada',
           `<p>Hola ${incapacidad.nombre_completo},</p>
-           <p>Tu incapacidad N.º <strong>${incapacidad.numero_incapacidad}</strong> del <strong>${incapacidad.fecha_inicio}</strong> al <strong>${incapacidad.fecha_fin}</strong> fue eliminada por un administrador.</p>
+           <p>Tu incapacidad N.º <strong>${incapacidad.numero_incapacidad}</strong> del <strong>${incapacidad.fecha_inicio}</strong> al <strong>${incapacidad.fecha_fin}</strong> fue eliminada.</p>
            <p>Si tienes dudas sobre esto, contacta a RRHH.</p>`
         );
       }

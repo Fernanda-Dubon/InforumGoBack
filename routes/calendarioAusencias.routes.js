@@ -7,16 +7,15 @@ const empleadoModel = require('../models/empleado.model');
 
 const router = express.Router();
 
-const ROLES_VEN_TODO = ['Admin', 'RRHH'];
+function veTodaLaEmpresa(req) {
+  return (req.usuario.permisos || []).includes('general.ver_toda_empresa');
+}
 
 async function departamentosLideradosPor(usuarioId) {
   const departamentos = await departamentoModel.listarPorJefe(usuarioId);
   return departamentos.map(d => d.id);
 }
 
-// GET /api/calendario-ausencias/cumpleanos?desde=YYYY-MM-DD&departamentoId=5
-// Empleados cuyo cumpleaños cae en el mes de "desde" (mismo mes, cualquier año
-// de nacimiento). Se usa para mostrar el ícono de cumpleaños en el calendario.
 router.get('/cumpleanos', verificarToken, requierePermiso('calendario.ver'), async (req, res) => {
   try {
     const { desde, departamentoId } = req.query;
@@ -24,7 +23,7 @@ router.get('/cumpleanos', verificarToken, requierePermiso('calendario.ver'), asy
 
     let departamentoIds = null;
 
-    if (ROLES_VEN_TODO.includes(req.usuario.rolNombre)) {
+    if (veTodaLaEmpresa(req)) {
       if (departamentoId) departamentoIds = [Number(departamentoId)];
     } else {
       departamentoIds = await departamentosLideradosPor(req.usuario.id);
@@ -38,16 +37,12 @@ router.get('/cumpleanos', verificarToken, requierePermiso('calendario.ver'), asy
   }
 });
 
-// GET /api/calendario-ausencias/empleados-disponibles
-// Lista de empleados a los que el usuario logueado puede registrarles una
-// ausencia sin justificación: todos los activos para Admin/RRHH, o solo los
-// de su propio equipo si es Jefe de área.
 router.get('/empleados-disponibles', verificarToken, requierePermiso('calendario.registrar'), async (req, res) => {
   try {
     const todos = await empleadoModel.listarTodos();
     const activos = todos.filter(e => e.activo === 1 || e.activo === true);
 
-    if (ROLES_VEN_TODO.includes(req.usuario.rolNombre)) {
+    if (veTodaLaEmpresa(req)) {
       return res.json(activos);
     }
 
@@ -59,11 +54,9 @@ router.get('/empleados-disponibles', verificarToken, requierePermiso('calendario
   }
 });
 
-// GET /api/calendario-ausencias/departamentos-visibles
-// Departamentos que el usuario puede usar en el filtro del calendario.
 router.get('/departamentos-visibles', verificarToken, requierePermiso('calendario.ver'), async (req, res) => {
   try {
-    if (ROLES_VEN_TODO.includes(req.usuario.rolNombre)) {
+    if (veTodaLaEmpresa(req)) {
       return res.json(await departamentoModel.listarTodos());
     }
 
@@ -76,10 +69,6 @@ router.get('/departamentos-visibles', verificarToken, requierePermiso('calendari
   }
 });
 
-// GET /api/calendario-ausencias?desde=YYYY-MM-DD&hasta=YYYY-MM-DD&departamentoId=5
-// - Admin/RRHH: ven todo, o filtran por un departamentoId específico si lo mandan.
-// - Jefe de área: solo ven los departamentos que lideran (se ignora cualquier
-//   departamentoId que manden, para que no puedan espiar otras áreas).
 router.get('/', verificarToken, requierePermiso('calendario.ver'), async (req, res) => {
   try {
     const { desde, hasta, departamentoId } = req.query;
@@ -89,7 +78,7 @@ router.get('/', verificarToken, requierePermiso('calendario.ver'), async (req, r
 
     let departamentoIds = null;
 
-    if (ROLES_VEN_TODO.includes(req.usuario.rolNombre)) {
+    if (veTodaLaEmpresa(req)) {
       if (departamentoId) departamentoIds = [Number(departamentoId)];
     } else {
       departamentoIds = await departamentosLideradosPor(req.usuario.id);
@@ -104,8 +93,6 @@ router.get('/', verificarToken, requierePermiso('calendario.ver'), async (req, r
   }
 });
 
-// POST /api/calendario-ausencias -> registrar una ausencia SIN JUSTIFICACIÓN
-// (las otras 3 se generan solas al aprobar permisos/incapacidades/vacaciones)
 router.post('/', verificarToken, requierePermiso('calendario.registrar'), async (req, res) => {
   try {
     const { empleadoId, fechaInicio, fechaFin, nota } = req.body;
@@ -116,13 +103,11 @@ router.post('/', verificarToken, requierePermiso('calendario.registrar'), async 
     if (fechaFin < fechaInicio) {
       return res.status(400).json({ mensaje: 'La fecha fin no puede ser anterior a la fecha inicio' });
     }
-    // A diferencia de permisos/vacaciones, aquí SÍ se permite registrar fechas pasadas
-    // (es justamente para dejar constancia de que alguien ya faltó sin avisar).
 
     const empleado = await empleadoModel.buscarPorId(empleadoId);
     if (!empleado) return res.status(404).json({ mensaje: 'Empleado no encontrado' });
 
-    if (!ROLES_VEN_TODO.includes(req.usuario.rolNombre)) {
+    if (!veTodaLaEmpresa(req)) {
       const idsLiderados = await departamentosLideradosPor(req.usuario.id);
       if (!idsLiderados.includes(empleado.departamento_id)) {
         return res.status(403).json({ mensaje: 'Solo puedes registrar ausencias de tu propio departamento' });

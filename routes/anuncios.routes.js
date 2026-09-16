@@ -8,7 +8,15 @@ const { enviarCorreo } = require('../utils/mailer');
 
 const router = express.Router();
 
-const ROLES_VEN_TODO = ['Admin', 'RRHH'];
+function veTodaLaEmpresa(req) {
+  return (req.usuario.permisos || []).includes('general.ver_toda_empresa');
+}
+
+// Solo esto permite editar/eliminar el anuncio de OTRA persona (equivalente
+// a lo que antes solo podía hacer "Admin" por nombre de rol).
+function puedeGestionarTodos(req) {
+  return (req.usuario.permisos || []).includes('anuncios.gestionar_todos');
+}
 
 async function departamentosLideradosPor(usuarioId) {
   const departamentos = await departamentoModel.listarPorJefe(usuarioId);
@@ -31,7 +39,7 @@ async function notificarPublicacion(anuncio) {
 // GET /api/anuncios
 router.get('/', verificarToken, requierePermiso('anuncios.ver'), async (req, res) => {
   try {
-    if (ROLES_VEN_TODO.includes(req.usuario.rolNombre)) {
+    if (veTodaLaEmpresa(req)) {
       return res.json(await anuncioModel.listarTodos());
     }
 
@@ -70,7 +78,7 @@ router.post('/', verificarToken, requierePermiso('anuncios.crear'), async (req, 
     }
 
     // Un Jefe de área solo puede enviar a su propio departamento (nunca a "Todos" ni a otro).
-    if (!ROLES_VEN_TODO.includes(req.usuario.rolNombre)) {
+    if (!veTodaLaEmpresa(req)) {
       const idsLiderados = await departamentosLideradosPor(req.usuario.id);
       if (idsLiderados.length === 0 || !departamentoId || !idsLiderados.includes(Number(departamentoId))) {
         return res.status(403).json({ mensaje: 'Solo puedes enviar anuncios a tu propio departamento' });
@@ -113,16 +121,17 @@ router.put('/:id', verificarToken, requierePermiso('anuncios.editar'), async (re
     const anuncio = await anuncioModel.buscarPorId(req.params.id);
     if (!anuncio) return res.status(404).json({ mensaje: 'Anuncio no encontrado' });
 
-    if (req.usuario.rolNombre !== 'Admin') {
-      // Nadie que no sea Admin puede editar anuncios que no creó (ni RRHH, ni otro Jefe).
+    if (!puedeGestionarTodos(req)) {
+      // Nadie sin ese permiso puede editar anuncios que no creó.
       if (anuncio.creado_por_usuario_id !== req.usuario.id) {
         return res.status(403).json({ mensaje: 'Solo puedes editar los anuncios que tú mismo creaste' });
       }
 
-      // Además, si es Jefe de área (RRHH puede enviar a cualquier departamento,
-      // así que a RRHH no le aplica este límite extra), debe seguir liderando
-      // el departamento al que va dirigido.
-      if (req.usuario.rolNombre !== 'RRHH') {
+      // Además, si NO ve toda la empresa (ej. Jefe de área), debe seguir
+      // liderando el departamento al que va dirigido. Quien sí ve toda la
+      // empresa (ej. RRHH) queda exento de este límite extra sobre su propio
+      // anuncio, aunque no pueda tocar el de alguien más.
+      if (!veTodaLaEmpresa(req)) {
         const idsLiderados = await departamentosLideradosPor(req.usuario.id);
         if (!anuncio.departamento_id || !idsLiderados.includes(anuncio.departamento_id)) {
           return res.status(403).json({ mensaje: 'Solo puedes editar anuncios de tu propio departamento' });
@@ -153,12 +162,12 @@ router.delete('/:id', verificarToken, requierePermiso('anuncios.eliminar'), asyn
     const anuncio = await anuncioModel.buscarPorId(req.params.id);
     if (!anuncio) return res.status(404).json({ mensaje: 'Anuncio no encontrado' });
 
-    if (req.usuario.rolNombre !== 'Admin') {
+    if (!puedeGestionarTodos(req)) {
       if (anuncio.creado_por_usuario_id !== req.usuario.id) {
         return res.status(403).json({ mensaje: 'Solo puedes eliminar los anuncios que tú mismo creaste' });
       }
 
-      if (req.usuario.rolNombre !== 'RRHH') {
+      if (!veTodaLaEmpresa(req)) {
         const idsLiderados = await departamentosLideradosPor(req.usuario.id);
         if (!anuncio.departamento_id || !idsLiderados.includes(anuncio.departamento_id)) {
           return res.status(403).json({ mensaje: 'Solo puedes eliminar anuncios de tu propio departamento' });

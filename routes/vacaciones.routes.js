@@ -12,18 +12,19 @@ const { fechaEsHoyOFutura } = require('../utils/validarFechas');
 
 const router = express.Router();
 
-const ROLES_VEN_TODO = ['Admin', 'RRHH'];
-
-async function departamentosLideradosPor(usuarioId) {
-  const departamentos = await departamentoModel.listarPorJefe(usuarioId);
-  return departamentos.map(d => d.id);
+function veTodaLaEmpresa(req) {
+  return (req.usuario.permisos || []).includes('general.ver_toda_empresa');
 }
 
 function formatearFecha(fecha) {
   return new Date(fecha).toISOString().substring(0, 10);
 }
 
-// GET /api/vacaciones/mi-perfil-empleado
+async function departamentosLideradosPor(usuarioId) {
+  const departamentos = await departamentoModel.listarPorJefe(usuarioId);
+  return departamentos.map(d => d.id);
+}
+
 router.get('/mi-perfil-empleado', verificarToken, async (req, res) => {
   try {
     const empleado = await obtenerEmpleadoDeUsuario(req.usuario.id);
@@ -37,7 +38,6 @@ router.get('/mi-perfil-empleado', verificarToken, async (req, res) => {
   }
 });
 
-// GET /api/vacaciones/mi-saldo -> mi propio saldo de vacaciones
 router.get('/mi-saldo', verificarToken, async (req, res) => {
   try {
     const empleado = await obtenerEmpleadoDeUsuario(req.usuario.id);
@@ -52,14 +52,13 @@ router.get('/mi-saldo', verificarToken, async (req, res) => {
   }
 });
 
-// GET /api/vacaciones/saldo/:empleadoId -> saldo de OTRO empleado (ficha, jefes, RRHH)
 router.get('/saldo/:empleadoId', verificarToken, requierePermiso('vacaciones.ver'), async (req, res) => {
   try {
     const empleadoId = Number(req.params.empleadoId);
     const empleado = await empleadoModel.buscarPorId(empleadoId);
     if (!empleado) return res.status(404).json({ mensaje: 'Empleado no encontrado' });
 
-    if (!ROLES_VEN_TODO.includes(req.usuario.rolNombre)) {
+    if (!veTodaLaEmpresa(req)) {
       const idsLiderados = await departamentosLideradosPor(req.usuario.id);
       const miEmpleado = await obtenerEmpleadoDeUsuario(req.usuario.id);
       const esPropio = miEmpleado && miEmpleado.id === empleadoId;
@@ -77,10 +76,9 @@ router.get('/saldo/:empleadoId', verificarToken, requierePermiso('vacaciones.ver
   }
 });
 
-// GET /api/vacaciones
 router.get('/', verificarToken, requierePermiso('vacaciones.ver'), async (req, res) => {
   try {
-    if (ROLES_VEN_TODO.includes(req.usuario.rolNombre)) {
+    if (veTodaLaEmpresa(req)) {
       return res.json(await vacacionModel.listarTodas());
     }
 
@@ -98,12 +96,11 @@ router.get('/', verificarToken, requierePermiso('vacaciones.ver'), async (req, r
   }
 });
 
-// GET /api/vacaciones/empleado/:empleadoId -> historial de UN empleado (ficha)
 router.get('/empleado/:empleadoId', verificarToken, requierePermiso('vacaciones.ver'), async (req, res) => {
   try {
     const empleadoId = Number(req.params.empleadoId);
 
-    if (ROLES_VEN_TODO.includes(req.usuario.rolNombre)) {
+    if (veTodaLaEmpresa(req)) {
       return res.json(await vacacionModel.listarPorEmpleado(empleadoId));
     }
 
@@ -125,13 +122,12 @@ router.get('/empleado/:empleadoId', verificarToken, requierePermiso('vacaciones.
   }
 });
 
-// GET /api/vacaciones/:id
 router.get('/:id', verificarToken, requierePermiso('vacaciones.ver'), async (req, res) => {
   try {
     const solicitud = await vacacionModel.buscarPorId(req.params.id);
     if (!solicitud) return res.status(404).json({ mensaje: 'Solicitud no encontrada' });
 
-    if (!ROLES_VEN_TODO.includes(req.usuario.rolNombre)) {
+    if (!veTodaLaEmpresa(req)) {
       const idsLiderados = await departamentosLideradosPor(req.usuario.id);
       const esDeSuEquipo = idsLiderados.includes(solicitud.departamento_id);
       const empleado = await obtenerEmpleadoDeUsuario(req.usuario.id);
@@ -148,18 +144,13 @@ router.get('/:id', verificarToken, requierePermiso('vacaciones.ver'), async (req
   }
 });
 
-// feriadosSet: Set de fechas "YYYY-MM-DD" a excluir, además de sábados y domingos.
-// NOTA: el cumpleaños del empleado NO se excluye aquí. Si cae dentro del rango
-// de vacaciones que está solicitando, se pierde el beneficio del día libre y
-// cuenta como un día de vacaciones normal (el beneficio solo aplica cuando el
-// cumpleaños cae en un día que NO está pidiendo como vacaciones).
 function contarDiasLaborables(fechaInicio, fechaFin, feriadosSet = new Set()) {
   let total = 0;
   const cursor = new Date(`${fechaInicio}T00:00:00`);
   const fin = new Date(`${fechaFin}T00:00:00`);
 
   while (cursor <= fin) {
-    const diaSemana = cursor.getDay(); // 0=domingo, 6=sábado
+    const diaSemana = cursor.getDay();
     const fechaISO = cursor.toISOString().substring(0, 10);
     if (diaSemana !== 0 && diaSemana !== 6 && !feriadosSet.has(fechaISO)) total++;
     cursor.setDate(cursor.getDate() + 1);
@@ -167,7 +158,6 @@ function contarDiasLaborables(fechaInicio, fechaFin, feriadosSet = new Set()) {
   return total;
 }
 
-// POST /api/vacaciones -> crear
 router.post('/', verificarToken, requierePermiso('vacaciones.crear'), async (req, res) => {
   try {
     const { fechaInicio, fechaFin, motivo } = req.body;
@@ -234,7 +224,6 @@ router.post('/', verificarToken, requierePermiso('vacaciones.crear'), async (req
   }
 });
 
-// PUT /api/vacaciones/:id/estado -> aprobar / rechazar
 router.put(
   '/:id/estado',
   verificarToken,
@@ -253,14 +242,13 @@ router.put(
         return res.status(403).json({ mensaje: 'No puedes aprobar o rechazar tu propia solicitud. Debe hacerlo otro usuario de RRHH o Administración.' });
       }
 
-      if (!ROLES_VEN_TODO.includes(req.usuario.rolNombre)) {
+      if (!veTodaLaEmpresa(req)) {
         const idsLiderados = await departamentosLideradosPor(req.usuario.id);
         if (!idsLiderados.includes(solicitud.departamento_id)) {
           return res.status(403).json({ mensaje: 'Solo puedes aprobar o rechazar solicitudes de tu propio departamento' });
         }
       }
 
-      // Al aprobar, se revalida el saldo (por si aprobaron otra solicitud de por medio)
       if (estado === 'Aprobado') {
         const saldo = await vacacionModel.obtenerSaldoEmpleado(solicitud.empleado_id, solicitud.fecha_ingreso, solicitud.dias_vacaciones_fijos);
         if (solicitud.dias_solicitados > saldo.diasDisponibles) {
@@ -268,6 +256,7 @@ router.put(
             mensaje: `Ya no hay saldo suficiente: disponible ${saldo.diasDisponibles} días, la solicitud pide ${solicitud.dias_solicitados}`
           });
         }
+
         const conflicto = await disponibilidadModel.existeTraslape(
           solicitud.empleado_id, solicitud.fecha_inicio, solicitud.fecha_fin, { tabla: 'vacaciones', id: solicitud.id }
         );
@@ -276,7 +265,7 @@ router.put(
             mensaje: `No se puede aprobar: ya existe un(a) ${conflicto.tipo} activo(a) del ${formatearFecha(conflicto.fecha_inicio)} al ${formatearFecha(conflicto.fecha_fin)} que se traslapa.`
           });
         }
-      }      
+      }
 
       await vacacionModel.actualizarEstado(req.params.id, estado, req.usuario.id, comentario);
 
@@ -303,7 +292,6 @@ router.put(
   }
 );
 
-// PUT /api/vacaciones/:id -> editar (solo si sigue Pendiente y es propia)
 router.put('/:id', verificarToken, requierePermiso('vacaciones.editar'), async (req, res) => {
   try {
     const { fechaInicio, fechaFin, motivo } = req.body;
@@ -356,7 +344,6 @@ router.put('/:id', verificarToken, requierePermiso('vacaciones.editar'), async (
   }
 });
 
-// DELETE /api/vacaciones/:id (solo si sigue Pendiente y es propia, salvo Admin/RRHH)
 router.delete('/:id', verificarToken, requierePermiso('vacaciones.eliminar'), async (req, res) => {
   try {
     const solicitud = await vacacionModel.buscarPorId(req.params.id);
@@ -369,8 +356,11 @@ router.delete('/:id', verificarToken, requierePermiso('vacaciones.eliminar'), as
     const miEmpleado = await obtenerEmpleadoDeUsuario(req.usuario.id);
     const esPropia = miEmpleado && miEmpleado.id === solicitud.empleado_id;
 
-    if (!ROLES_VEN_TODO.includes(req.usuario.rolNombre) && !esPropia) {
-      return res.status(403).json({ mensaje: 'Solo puedes eliminar tus propias solicitudes' });
+    if (!veTodaLaEmpresa(req) && !esPropia) {
+      const idsLiderados = await departamentosLideradosPor(req.usuario.id);
+      if (!idsLiderados.includes(solicitud.departamento_id)) {
+        return res.status(403).json({ mensaje: 'Solo puedes eliminar tus propias solicitudes, o las de tu propio departamento' });
+      }
     }
 
     await vacacionModel.eliminar(req.params.id);
@@ -382,7 +372,7 @@ router.delete('/:id', verificarToken, requierePermiso('vacaciones.eliminar'), as
           [correoEmpleado],
           'Tu solicitud de vacaciones fue eliminada',
           `<p>Hola ${solicitud.nombre_completo},</p>
-           <p>Tu solicitud de vacaciones del <strong>${solicitud.fecha_inicio}</strong> al <strong>${solicitud.fecha_fin}</strong> fue eliminada por un administrador.</p>
+           <p>Tu solicitud de vacaciones del <strong>${solicitud.fecha_inicio}</strong> al <strong>${solicitud.fecha_fin}</strong> fue eliminada.</p>
            <p>Si tienes dudas sobre esto, contacta a RRHH.</p>`
         );
       }
