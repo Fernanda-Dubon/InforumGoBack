@@ -55,7 +55,7 @@ router.put('/:id', verificarToken, requierePermiso('plantillas.editar'), async (
   }
 });
 
-router.put('/:id/estado', verificarToken, requierePermiso('plantillas.editar'), async (req, res) => {
+router.put('/:id/estado', verificarToken, requierePermiso('plantillas.cambiar_estado'), async (req, res) => {
   try {
     const { activa } = req.body;
     await plantillaModel.actualizarEstado(req.params.id, activa ? 1 : 0);

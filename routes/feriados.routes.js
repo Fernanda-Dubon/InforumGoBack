@@ -1,14 +1,9 @@
 const express = require('express');
 const verificarToken = require('../middleware/verificarToken');
+const requierePermiso = require('../middleware/requierePermiso');
 const feriadoModel = require('../models/feriado.model');
 
 const router = express.Router();
-
-const ROLES_ADMINISTRAN = ['Admin', 'RRHH'];
-
-function esAdminORRHH(req) {
-  return ROLES_ADMINISTRAN.includes(req.usuario.rolNombre);
-}
 
 // GET /api/feriados -> cualquier usuario autenticado (se usa para calcular días laborables)
 router.get('/', verificarToken, async (req, res) => {
@@ -20,12 +15,8 @@ router.get('/', verificarToken, async (req, res) => {
   }
 });
 
-// POST /api/feriados -> solo Admin/RRHH
-router.post('/', verificarToken, async (req, res) => {
-  if (!esAdminORRHH(req)) {
-    return res.status(403).json({ mensaje: 'Solo Admin o RRHH pueden administrar los feriados' });
-  }
-
+// POST /api/feriados
+router.post('/', verificarToken, requierePermiso('feriados.crear'), async (req, res) => {
   try {
     const { fecha, nombre } = req.body;
     if (!fecha || !nombre || !nombre.trim()) {
@@ -43,12 +34,8 @@ router.post('/', verificarToken, async (req, res) => {
   }
 });
 
-// DELETE /api/feriados/:id -> solo Admin/RRHH
-router.delete('/:id', verificarToken, async (req, res) => {
-  if (!esAdminORRHH(req)) {
-    return res.status(403).json({ mensaje: 'Solo Admin o RRHH pueden administrar los feriados' });
-  }
-
+// DELETE /api/feriados/:id
+router.delete('/:id', verificarToken, requierePermiso('feriados.eliminar'), async (req, res) => {
   try {
     await feriadoModel.eliminar(req.params.id);
     res.json({ mensaje: 'Feriado eliminado correctamente' });

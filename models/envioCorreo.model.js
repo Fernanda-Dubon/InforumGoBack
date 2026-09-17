@@ -1,10 +1,17 @@
 const pool = require('../db');
 
+// MySQL espera 'AAAA-MM-DD HH:MM:SS' — convierte el ISO que manda el
+// frontend ('2026-09-18T15:27:00.000Z') a ese formato antes de guardarlo.
+function formatearParaMySQL(fechaIso) {
+  if (!fechaIso) return null;
+  return new Date(fechaIso).toISOString().slice(0, 19).replace('T', ' ');
+}
+
 async function crear(plantillaId, programadoPara, creadoPorUsuarioId) {
   const [result] = await pool.query(
     `INSERT INTO envios_correo (plantilla_id, programado_para, creado_por_usuario_id)
      VALUES (?, ?, ?)`,
-    [plantillaId, programadoPara || null, creadoPorUsuarioId]
+    [plantillaId, formatearParaMySQL(programadoPara), creadoPorUsuarioId]
   );
   return result.insertId;
 }

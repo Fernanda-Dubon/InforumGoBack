@@ -48,22 +48,6 @@ router.post('/', verificarToken, requierePermiso('sectores.crear'), async (req, 
   }
 });
 
-// PUT /api/sectores/:id
-router.put('/:id', verificarToken, requierePermiso('sectores.editar'), async (req, res) => {
-  try {
-    const { nombre } = req.body;
-    if (!nombre || !nombre.trim()) {
-      return res.status(400).json({ mensaje: 'El nombre es obligatorio' });
-    }
-
-    await sectorModel.actualizar(req.params.id, nombre.trim());
-    res.json({ mensaje: 'Sector actualizado correctamente' });
-  } catch (err) {
-    console.error(err);
-    res.status(500).json({ mensaje: 'Error al actualizar el sector' });
-  }
-});
-
 // DELETE /api/sectores/:id (bloqueado si algún cliente ya lo usa)
 router.delete('/:id', verificarToken, requierePermiso('sectores.eliminar'), async (req, res) => {
   try {
