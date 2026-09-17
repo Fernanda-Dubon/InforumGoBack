@@ -71,6 +71,15 @@ router.put('/:id', verificarToken, requierePermiso('roles.editar'), async (req, 
 // DELETE /api/roles/:id
 router.delete('/:id', verificarToken, requierePermiso('roles.eliminar'), async (req, res) => {
   try {
+    // usuarios.rol_id no tiene FK en la base de datos, así que MySQL no
+    // bloquea el borrado por sí solo — hay que verificarlo a mano primero.
+    const usuariosConEsteRol = await rolModel.contarUsuariosConRol(req.params.id);
+    if (usuariosConEsteRol > 0) {
+      return res.status(409).json({
+        mensaje: `No se puede eliminar: este rol tiene ${usuariosConEsteRol} usuario(s) asignado(s). Reasígnalos a otro rol primero.`
+      });
+    }
+
     await rolModel.eliminar(req.params.id);
     res.json({ mensaje: 'Rol eliminado correctamente' });
   } catch (err) {

@@ -130,12 +130,39 @@ router.put('/:id/estado', verificarToken, requierePermiso(req => req.body.activo
   }
 });
 
+// Traduce el nombre de la tabla que MySQL menciona en el error a un texto
+// claro para la persona — mismo patrón que departamentos/puestos/clientes.
+function motivoNoSePuedeEliminar(sqlMessage) {
+  const coincidencia = /"[^"]+"\.\s*"([^"]+)"/.exec(sqlMessage || '');
+  const tabla = coincidencia ? coincidencia[1] : '';
+
+  switch (tabla) {
+    case 'anuncios':
+      return 'tiene anuncios publicados';
+    case 'incapacidades':
+      return 'tiene incapacidades registradas o gestionadas por él';
+    case 'solicitudes_permiso':
+      return 'tiene solicitudes de permiso registradas o gestionadas por él';
+    case 'solicitudes_vacaciones':
+      return 'tiene solicitudes de vacaciones registradas o gestionadas por él';
+    default:
+      return 'tiene información asociada en otro módulo (registros creados o gestionados por este usuario)';
+  }
+}
+
 // DELETE /api/usuarios/:id
 router.delete('/:id', verificarToken, requierePermiso('usuarios.eliminar'), async (req, res) => {
   try {
     await usuarioModel.eliminar(req.params.id);
     res.json({ mensaje: 'Usuario eliminado correctamente' });
   } catch (err) {
+    // ER_ROW_IS_REFERENCED_2 = MySQL bloqueó el borrado por el ON DELETE RESTRICT.
+    if (err.code === 'ER_ROW_IS_REFERENCED_2') {
+      const motivo = motivoNoSePuedeEliminar(err.sqlMessage);
+      return res.status(409).json({
+        mensaje: `No se puede eliminar: este usuario ${motivo}. Considera inactivarlo en su lugar.`
+      });
+    }
     console.error(err);
     res.status(500).json({ mensaje: 'Error al eliminar el usuario' });
   }
