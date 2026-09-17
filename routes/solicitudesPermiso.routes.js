@@ -18,6 +18,13 @@ function veTodaLaEmpresa(req) {
   return (req.usuario.permisos || []).includes('general.ver_toda_empresa');
 }
 
+// Permiso propio para eliminar solicitudes ajenas fuera del departamento que
+// se lidera (antes esto se colaba a través de "general.ver_toda_empresa",
+// que en realidad es solo para VER, no para eliminar).
+function puedeEliminarAjenas(req) {
+  return (req.usuario.permisos || []).includes('permisos.eliminar_ajenas');
+}
+
 function formatearFecha(fecha) {
   return new Date(fecha).toISOString().substring(0, 10);
 }
@@ -293,7 +300,7 @@ router.delete('/:id', verificarToken, requierePermiso('permisos.eliminar'), asyn
     const miEmpleado = await obtenerEmpleadoDeUsuario(req.usuario.id);
     const esPropia = miEmpleado && miEmpleado.id === solicitud.empleado_id;
 
-    if (!veTodaLaEmpresa(req) && !esPropia) {
+    if (!puedeEliminarAjenas(req) && !esPropia) {
       const idsLiderados = await departamentosLideradosPor(req.usuario.id);
       if (!idsLiderados.includes(solicitud.departamento_id)) {
         return res.status(403).json({ mensaje: 'Solo puedes eliminar tus propias solicitudes, o las de tu propio departamento' });

@@ -2,6 +2,7 @@ const express = require('express');
 const bcrypt = require('bcrypt');
 const jwt = require('jsonwebtoken');
 const { buscarPorEmail, obtenerPermisosPorRol } = require('../models/usuario.model');
+const departamentoModel = require('../models/departamento.model');
 const crypto = require('crypto');
 const tokenRecuperacionModel = require('../models/tokenRecuperacion.model');
 const { enviarCorreo } = require('../utils/mailer');
@@ -32,6 +33,10 @@ router.post('/login', async (req, res) => {
     }
 
     const permisos = await obtenerPermisosPorRol(usuario.rol_id);
+    // Departamentos que este usuario lidera (jefe_usuario_id) — el frontend
+    // lo necesita para decidir qué puede gestionar sin depender del nombre
+    // del rol (ej. editar un anuncio de un departamento que lidera).
+    const departamentosLiderados = (await departamentoModel.listarPorJefe(usuario.id)).map(d => d.id);
 
     // Si marcó "Recuérdame", el token dura 30 días en vez de la duración
     // normal (la que ya tenías configurada en JWT_EXPIRES_IN).
@@ -42,7 +47,8 @@ router.post('/login', async (req, res) => {
         email: usuario.email,
         rolId: usuario.rol_id,
         rolNombre: usuario.rol_nombre,
-        permisos
+        permisos,
+        departamentosLiderados
       },
       process.env.JWT_SECRET,
       { expiresIn: duracionToken }
@@ -57,7 +63,8 @@ router.post('/login', async (req, res) => {
         rolId: usuario.rol_id,
         fotoPerfil: usuario.foto_perfil,
         rolNombre: usuario.rol_nombre,
-        permisos
+        permisos,
+        departamentosLiderados
       }
     });
   } catch (err) {

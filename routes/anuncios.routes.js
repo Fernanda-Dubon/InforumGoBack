@@ -122,23 +122,20 @@ router.put('/:id', verificarToken, requierePermiso('anuncios.editar'), async (re
     if (!anuncio) return res.status(404).json({ mensaje: 'Anuncio no encontrado' });
 
     if (!puedeGestionarTodos(req)) {
-      // Nadie sin ese permiso puede editar anuncios que no creó.
-      if (anuncio.creado_por_usuario_id !== req.usuario.id) {
-        return res.status(403).json({ mensaje: 'Solo puedes editar los anuncios que tú mismo creaste' });
+      const idsLiderados = veTodaLaEmpresa(req) ? [] : await departamentosLideradosPor(req.usuario.id);
+      const esCreador = anuncio.creado_por_usuario_id === req.usuario.id;
+      const lideraDepartamentoDelAnuncio = !!anuncio.departamento_id && idsLiderados.includes(anuncio.departamento_id);
+
+      // Sin el permiso de "gestionar todos", solo se puede editar lo que uno
+      // mismo creó, o lo de un departamento que se lidera (ej. el jefe de
+      // área gestionando un anuncio de su equipo que publicó otra persona).
+      if (!esCreador && !lideraDepartamentoDelAnuncio) {
+        return res.status(403).json({ mensaje: 'Solo puedes editar anuncios que tú creaste o de un departamento que lideras' });
       }
 
-      // Además, si NO ve toda la empresa (ej. Jefe de área), debe seguir
-      // liderando el departamento al que va dirigido. Quien sí ve toda la
-      // empresa (ej. RRHH) queda exento de este límite extra sobre su propio
-      // anuncio, aunque no pueda tocar el de alguien más.
-      if (!veTodaLaEmpresa(req)) {
-        const idsLiderados = await departamentosLideradosPor(req.usuario.id);
-        if (!anuncio.departamento_id || !idsLiderados.includes(anuncio.departamento_id)) {
-          return res.status(403).json({ mensaje: 'Solo puedes editar anuncios de tu propio departamento' });
-        }
-        if (departamentoId && !idsLiderados.includes(Number(departamentoId))) {
-          return res.status(403).json({ mensaje: 'Solo puedes enviar anuncios a tu propio departamento' });
-        }
+      // Y no se puede reasignar el anuncio a un departamento que no se lidera.
+      if (!veTodaLaEmpresa(req) && departamentoId && !idsLiderados.includes(Number(departamentoId))) {
+        return res.status(403).json({ mensaje: 'Solo puedes enviar anuncios a tu propio departamento' });
       }
     }
 
@@ -163,15 +160,14 @@ router.delete('/:id', verificarToken, requierePermiso('anuncios.eliminar'), asyn
     if (!anuncio) return res.status(404).json({ mensaje: 'Anuncio no encontrado' });
 
     if (!puedeGestionarTodos(req)) {
-      if (anuncio.creado_por_usuario_id !== req.usuario.id) {
-        return res.status(403).json({ mensaje: 'Solo puedes eliminar los anuncios que tú mismo creaste' });
-      }
+      const idsLiderados = veTodaLaEmpresa(req) ? [] : await departamentosLideradosPor(req.usuario.id);
+      const esCreador = anuncio.creado_por_usuario_id === req.usuario.id;
+      const lideraDepartamentoDelAnuncio = !!anuncio.departamento_id && idsLiderados.includes(anuncio.departamento_id);
 
-      if (!veTodaLaEmpresa(req)) {
-        const idsLiderados = await departamentosLideradosPor(req.usuario.id);
-        if (!anuncio.departamento_id || !idsLiderados.includes(anuncio.departamento_id)) {
-          return res.status(403).json({ mensaje: 'Solo puedes eliminar anuncios de tu propio departamento' });
-        }
+      // Sin el permiso de "gestionar todos", solo se puede eliminar lo que
+      // uno mismo creó, o lo de un departamento que se lidera.
+      if (!esCreador && !lideraDepartamentoDelAnuncio) {
+        return res.status(403).json({ mensaje: 'Solo puedes eliminar anuncios que tú creaste o de un departamento que lideras' });
       }
     }
 

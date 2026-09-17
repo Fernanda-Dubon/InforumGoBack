@@ -135,9 +135,15 @@ async function obtenerCorreoJefeDeEmpleado(empleadoId) {
   return rows[0]?.email || null;
 }
 
+// Correos de todos los usuarios cuyo rol tiene el permiso de recibir estas
+// notificaciones (antes dependía del nombre exacto del rol "RRHH").
 async function obtenerCorreosRRHH() {
   const [rows] = await pool.query(
-    `SELECT u.email FROM usuarios u JOIN roles r ON r.id = u.rol_id WHERE r.nombre = 'RRHH' AND u.activo = 1`
+    `SELECT DISTINCT u.email
+     FROM usuarios u
+     JOIN roles_permisos rp ON rp.rol_id = u.rol_id
+     JOIN permisos p ON p.id = rp.permiso_id
+     WHERE p.codigo = 'general.notificar_rrhh' AND u.activo = 1`
   );
   return rows.map(r => r.email);
 }
