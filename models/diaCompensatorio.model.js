@@ -69,6 +69,15 @@ async function buscarPorId(id) {
   return rows[0];
 }
 
+// Evita registrar el mismo feriado trabajado dos veces para el mismo empleado.
+async function existeRegistro(empleadoId, fechaFeriadoTrabajado) {
+  const [rows] = await pool.query(
+    `SELECT id FROM dias_compensatorios WHERE empleado_id = ? AND fecha_feriado_trabajado = ? LIMIT 1`,
+    [empleadoId, fechaFeriadoTrabajado]
+  );
+  return rows.length > 0;
+}
+
 // Cuántos créditos tiene disponibles un empleado ahora mismo (sin usar).
 async function contarDisponibles(empleadoId) {
   const [rows] = await pool.query(
@@ -98,6 +107,7 @@ module.exports = {
   listarPorDepartamentos,
   listarPorEmpleado,
   buscarPorId,
+  existeRegistro,
   contarDisponibles,
   canjear,
   eliminar

@@ -12,11 +12,6 @@ async function listarPorCliente(clienteId) {
   return rows;
 }
 
-async function buscarPorId(id) {
-  const [rows] = await pool.query('SELECT * FROM interacciones_cliente WHERE id = ?', [id]);
-  return rows[0];
-}
-
 async function crear(datos) {
   const [result] = await pool.query(
     `INSERT INTO interacciones_cliente
@@ -31,10 +26,6 @@ async function crear(datos) {
   return result.insertId;
 }
 
-async function eliminar(id) {
-  await pool.query('DELETE FROM interacciones_cliente WHERE id = ?', [id]);
-}
-
 // Fecha de la última interacción de cada cliente - sin seguimiento x días
 async function ultimaInteraccionPorCliente(clienteId) {
   const [rows] = await pool.query(
@@ -44,4 +35,4 @@ async function ultimaInteraccionPorCliente(clienteId) {
   return rows[0].ultima;
 }
 
-module.exports = { listarPorCliente, buscarPorId, crear, eliminar, ultimaInteraccionPorCliente };
+module.exports = { listarPorCliente, crear, ultimaInteraccionPorCliente };

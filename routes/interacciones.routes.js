@@ -58,18 +58,4 @@ router.post('/', verificarToken, requierePermiso('interacciones.crear'), async (
   }
 });
 
-// DELETE /api/interacciones/:id (solo para corregir errores de registro)
-router.delete('/:id', verificarToken, requierePermiso('interacciones.eliminar'), async (req, res) => {
-  try {
-    const interaccion = await interaccionModel.buscarPorId(req.params.id);
-    if (!interaccion) return res.status(404).json({ mensaje: 'Interacción no encontrada' });
-
-    await interaccionModel.eliminar(req.params.id);
-    res.json({ mensaje: 'Interacción eliminada correctamente' });
-  } catch (err) {
-    console.error(err);
-    res.status(500).json({ mensaje: 'Error al eliminar la interacción' });
-  }
-});
-
 module.exports = router;

@@ -72,6 +72,11 @@ router.post('/', verificarToken, requierePermiso('compensatorios.crear'), async 
       return res.status(400).json({ mensaje: 'La fecha indicada no está registrada como feriado nacional' });
     }
 
+    const yaRegistrado = await diaCompensatorioModel.existeRegistro(empleadoId, fechaFeriadoTrabajado);
+    if (yaRegistrado) {
+      return res.status(409).json({ mensaje: 'Este empleado ya tiene un día compensatorio registrado para ese feriado' });
+    }
+
     const id = await diaCompensatorioModel.crear({
       empleadoId,
       fechaFeriadoTrabajado,
