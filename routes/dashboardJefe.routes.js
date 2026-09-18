@@ -10,36 +10,33 @@ async function departamentosLideradosPor(usuarioId) {
   return departamentos.map(d => d.id);
 }
 
-// GET /api/dashboard-rrhh-extra
-// dashboard.ver_rrhh -> ve TODA la empresa.
-// dashboard.ver_rrhh_jefe (sin el anterior) -> ve solo su(s) propio(s) departamento(s).
+const RESUMEN_VACIO = {
+  ausentesHoy: [],
+  totalPendientes: 0,
+  incapacidadesPorTipo: [],
+  proximosRegresos: [],
+  permisosPorMes: []
+};
+
+// GET /api/dashboard-jefe
+// Este bloque de "Ausencias y Solicitudes" es exclusivo de
+// dashboard.ver_rrhh_jefe — dashboard.ver_rrhh no debe mostrarlo (ese
+// permiso controla, aparte, el bloque de plantilla/composición del personal).
 router.get('/', verificarToken, async (req, res) => {
   try {
     const misPermisos = req.usuario.permisos || [];
-    const veCompleto = misPermisos.includes('dashboard.ver_rrhh');
-    const veComoJefe = misPermisos.includes('dashboard.ver_rrhh_jefe');
+    const veJefe = misPermisos.includes('dashboard.ver_rrhh_jefe');
 
-    if (!veCompleto && !veComoJefe) {
+    if (!veJefe) {
       return res.status(403).json({ mensaje: 'No tienes permiso para ver esta información' });
     }
 
-    let departamentoIds = null; // null = sin filtro, ve todo
+    const departamentoIds = await departamentosLideradosPor(req.usuario.id);
+    const datos = departamentoIds.length > 0
+      ? await dashboardExtraModel.obtenerResumenExtra(departamentoIds)
+      : RESUMEN_VACIO;
 
-    if (!veCompleto) {
-      departamentoIds = await departamentosLideradosPor(req.usuario.id);
-
-      if (departamentoIds.length === 0) {
-        return res.json({
-          ausentesHoy: [],
-          totalPendientes: 0,
-          incapacidadesPorTipo: [],
-          proximosRegresos: [],
-          permisosPorMes: []
-        });
-      }
-    }
-
-    res.json(await dashboardExtraModel.obtenerResumenExtra(departamentoIds));
+    res.json(datos);
   } catch (err) {
     console.error(err);
     res.status(500).json({ mensaje: 'Error al obtener el resumen extra de RRHH' });
