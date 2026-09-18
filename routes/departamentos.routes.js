@@ -65,6 +65,9 @@ router.put('/:id', verificarToken, requierePermiso('departamentos.editar'), asyn
     if (jefeUsuarioId && !(await buscarUsuarioPorId(jefeUsuarioId))) {
       return res.status(404).json({ mensaje: 'El usuario seleccionado como jefe no existe' });
     }
+    if (!(await departamentoModel.buscarPorId(req.params.id))) {
+      return res.status(404).json({ mensaje: 'Departamento no encontrado' });
+    }
     await departamentoModel.actualizar(req.params.id, nombre.trim(), descripcion, jefeUsuarioId);
     res.json({ mensaje: 'Departamento actualizado correctamente' });
   } catch (err) {
@@ -93,6 +96,9 @@ function motivoNoSePuedeEliminar(sqlMessage) {
 
 router.delete('/:id', verificarToken, requierePermiso('departamentos.eliminar'), async (req, res) => {
   try {
+    if (!(await departamentoModel.buscarPorId(req.params.id))) {
+      return res.status(404).json({ mensaje: 'Departamento no encontrado' });
+    }
     await departamentoModel.eliminar(req.params.id);
     res.json({ mensaje: 'Departamento eliminado correctamente' });
   } catch (err) {

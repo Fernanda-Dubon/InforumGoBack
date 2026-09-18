@@ -6,7 +6,7 @@ const configuracionModel = require('../models/configuracionComercial.model');
 const router = express.Router();
 
 // GET /api/configuracion-comercial
-router.get('/', verificarToken, requierePermiso('seguimientos.ver'), async (req, res) => {
+router.get('/', verificarToken, requierePermiso('configuracion_comercial.editar'), async (req, res) => {
   try {
     res.json(await configuracionModel.obtener());
   } catch (err) {

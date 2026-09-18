@@ -57,6 +57,10 @@ router.put('/:id', verificarToken, requierePermiso('roles.editar'), async (req, 
       return res.status(400).json({ mensaje: 'El nombre del rol es obligatorio' });
     }
 
+    if (!(await rolModel.buscarPorId(req.params.id))) {
+      return res.status(404).json({ mensaje: 'Rol no encontrado' });
+    }
+
     await rolModel.actualizar(req.params.id, nombre.trim(), descripcion, permisoIds || []);
     res.json({ mensaje: 'Rol actualizado correctamente' });
   } catch (err) {
@@ -71,6 +75,10 @@ router.put('/:id', verificarToken, requierePermiso('roles.editar'), async (req, 
 // DELETE /api/roles/:id
 router.delete('/:id', verificarToken, requierePermiso('roles.eliminar'), async (req, res) => {
   try {
+    if (!(await rolModel.buscarPorId(req.params.id))) {
+      return res.status(404).json({ mensaje: 'Rol no encontrado' });
+    }
+
     // usuarios.rol_id no tiene FK en la base de datos, así que MySQL no
     // bloquea el borrado por sí solo — hay que verificarlo a mano primero.
     const usuariosConEsteRol = await rolModel.contarUsuariosConRol(req.params.id);

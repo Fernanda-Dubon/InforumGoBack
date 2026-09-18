@@ -37,7 +37,8 @@ router.post('/', verificarToken, requierePermiso('feriados.crear'), async (req, 
 // DELETE /api/feriados/:id
 router.delete('/:id', verificarToken, requierePermiso('feriados.eliminar'), async (req, res) => {
   try {
-    await feriadoModel.eliminar(req.params.id);
+    const eliminado = await feriadoModel.eliminar(req.params.id);
+    if (!eliminado) return res.status(404).json({ mensaje: 'Feriado no encontrado' });
     res.json({ mensaje: 'Feriado eliminado correctamente' });
   } catch (err) {
     console.error(err);

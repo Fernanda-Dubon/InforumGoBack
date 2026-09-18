@@ -57,6 +57,10 @@ router.put('/:id', verificarToken, requierePermiso('plantillas.editar'), async (
       return res.status(409).json({ mensaje: 'Ya existe una plantilla con ese nombre' });
     }
 
+    if (!(await plantillaModel.buscarPorId(req.params.id))) {
+      return res.status(404).json({ mensaje: 'Plantilla no encontrada' });
+    }
+
     await plantillaModel.actualizar(req.params.id, { nombre, asunto, cuerpo });
     res.json({ mensaje: 'Plantilla actualizada correctamente' });
   } catch (err) {
@@ -72,6 +76,10 @@ router.put('/:id/estado', verificarToken, requierePermiso('plantillas.cambiar_es
       return res.status(400).json({ mensaje: 'El campo "activa" debe ser true o false' });
     }
 
+    if (!(await plantillaModel.buscarPorId(req.params.id))) {
+      return res.status(404).json({ mensaje: 'Plantilla no encontrada' });
+    }
+
     await plantillaModel.actualizarEstado(req.params.id, activa ? 1 : 0);
     res.json({ mensaje: activa ? 'Plantilla activada' : 'Plantilla desactivada' });
   } catch (err) {
@@ -82,6 +90,9 @@ router.put('/:id/estado', verificarToken, requierePermiso('plantillas.cambiar_es
 
 router.delete('/:id', verificarToken, requierePermiso('plantillas.eliminar'), async (req, res) => {
   try {
+    if (!(await plantillaModel.buscarPorId(req.params.id))) {
+      return res.status(404).json({ mensaje: 'Plantilla no encontrada' });
+    }
     await plantillaModel.eliminar(req.params.id);
     res.json({ mensaje: 'Plantilla eliminada correctamente' });
   } catch (err) {

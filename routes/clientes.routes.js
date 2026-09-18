@@ -243,6 +243,10 @@ router.put('/:id', verificarToken, requierePermiso('clientes.editar'), async (re
       return res.status(400).json({ mensaje: 'El correo electrónico no es válido' });
     }
 
+    if (!(await clienteModel.buscarPorId(req.params.id))) {
+      return res.status(404).json({ mensaje: 'Cliente no encontrado' });
+    }
+
     await clienteModel.actualizar(req.params.id, req.body);
     res.json({ mensaje: 'Cliente actualizado correctamente' });
   } catch (err) {
@@ -257,6 +261,10 @@ router.put('/:id/estado', verificarToken, requierePermiso(req => req.body.activo
     const { activo } = req.body;
     if (typeof activo !== 'boolean') {
       return res.status(400).json({ mensaje: 'El campo "activo" debe ser true o false' });
+    }
+
+    if (!(await clienteModel.buscarPorId(req.params.id))) {
+      return res.status(404).json({ mensaje: 'Cliente no encontrado' });
     }
 
     await clienteModel.actualizarEstado(req.params.id, activo ? 1 : 0);
@@ -289,6 +297,9 @@ function motivoNoSePuedeEliminar(sqlMessage) {
 // DELETE /api/clientes/:id
 router.delete('/:id', verificarToken, requierePermiso('clientes.eliminar'), async (req, res) => {
   try {
+    if (!(await clienteModel.buscarPorId(req.params.id))) {
+      return res.status(404).json({ mensaje: 'Cliente no encontrado' });
+    }
     await clienteModel.eliminar(req.params.id);
     res.json({ mensaje: 'Cliente eliminado correctamente' });
   } catch (err) {

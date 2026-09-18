@@ -77,6 +77,10 @@ router.post('/', verificarToken, requierePermiso('anuncios.crear'), async (req, 
       return res.status(400).json({ mensaje: 'El título y el contenido son obligatorios' });
     }
 
+    if (departamentoId && !(await departamentoModel.buscarPorId(departamentoId))) {
+      return res.status(404).json({ mensaje: 'El departamento seleccionado no existe' });
+    }
+
     // Un Jefe de área solo puede enviar a su propio departamento (nunca a "Todos" ni a otro).
     if (!veTodaLaEmpresa(req)) {
       const idsLiderados = await departamentosLideradosPor(req.usuario.id);
@@ -120,6 +124,10 @@ router.put('/:id', verificarToken, requierePermiso('anuncios.editar'), async (re
 
     const anuncio = await anuncioModel.buscarPorId(req.params.id);
     if (!anuncio) return res.status(404).json({ mensaje: 'Anuncio no encontrado' });
+
+    if (departamentoId && !(await departamentoModel.buscarPorId(departamentoId))) {
+      return res.status(404).json({ mensaje: 'El departamento seleccionado no existe' });
+    }
 
     if (!puedeGestionarTodos(req)) {
       const idsLiderados = veTodaLaEmpresa(req) ? [] : await departamentosLideradosPor(req.usuario.id);

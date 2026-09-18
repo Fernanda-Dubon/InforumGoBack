@@ -21,7 +21,8 @@ async function crear(fecha, nombre) {
 }
 
 async function eliminar(id) {
-  await pool.query('DELETE FROM feriados WHERE id = ?', [id]);
+  const [result] = await pool.query('DELETE FROM feriados WHERE id = ?', [id]);
+  return result.affectedRows > 0;
 }
 
 module.exports = { listarTodos, listarFechasEnRango, crear, eliminar };

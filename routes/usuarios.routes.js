@@ -3,7 +3,23 @@ const bcrypt = require('bcrypt');
 const verificarToken = require('../middleware/verificarToken');
 const requierePermiso = require('../middleware/requierePermiso');
 const usuarioModel = require('../models/usuario.model');
+const rolModel = require('../models/rol.model');
+const empleadoModel = require('../models/empleado.model');
 const REGEX_CORREO = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+// Traduce el error de MySQL al campo real que chocó — usuarios tiene UNIQUE
+// tanto en email como en empleado_id (un empleado solo puede tener una cuenta).
+function mensajeDuplicado(sqlMessage) {
+  const clave = /for key '(?:[^.']+\.)?([^']+)'/.exec(sqlMessage || '');
+  switch (clave && clave[1]) {
+    case 'email':
+      return 'Ese correo ya está en uso por otro usuario';
+    case 'uq_usuario_empleado':
+      return 'Ese empleado ya tiene una cuenta de usuario asignada';
+    default:
+      return 'El correo o el empleado seleccionado ya están en uso por otro usuario';
+  }
+}
 
 const router = express.Router();
 
@@ -52,10 +68,25 @@ router.post('/', verificarToken, requierePermiso('usuarios.crear'), async (req, 
       return res.status(409).json({ mensaje: 'Ya existe un usuario con ese correo' });
     }
 
+    const rol = await rolModel.buscarPorId(rolId);
+    if (!rol) {
+      return res.status(404).json({ mensaje: 'El rol seleccionado no existe' });
+    }
+
+    if (empleadoId) {
+      const empleado = await empleadoModel.buscarPorId(empleadoId);
+      if (!empleado) {
+        return res.status(404).json({ mensaje: 'El empleado seleccionado no existe' });
+      }
+    }
+
     const passwordHash = await bcrypt.hash(password, 10);
     const id = await usuarioModel.crear(nombre.trim(), email.trim().toLowerCase(), passwordHash, rolId, empleadoId);
     res.status(201).json({ id, mensaje: 'Usuario creado correctamente' });
   } catch (err) {
+    if (err.code === 'ER_DUP_ENTRY') {
+      return res.status(409).json({ mensaje: mensajeDuplicado(err.sqlMessage) });
+    }
     console.error(err);
     res.status(500).json({ mensaje: 'Error al crear el usuario' });
   }
@@ -74,11 +105,23 @@ router.put('/:id', verificarToken, requierePermiso('usuarios.editar'), async (re
       return res.status(400).json({ mensaje: 'El correo electrónico no es válido' });
     }
 
+    const rol = await rolModel.buscarPorId(rolId);
+    if (!rol) {
+      return res.status(404).json({ mensaje: 'El rol seleccionado no existe' });
+    }
+
+    if (empleadoId) {
+      const empleado = await empleadoModel.buscarPorId(empleadoId);
+      if (!empleado) {
+        return res.status(404).json({ mensaje: 'El empleado seleccionado no existe' });
+      }
+    }
+
     await usuarioModel.actualizar(req.params.id, nombre.trim(), email.trim().toLowerCase(), rolId, empleadoId);
     res.json({ mensaje: 'Usuario actualizado correctamente' });
   } catch (err) {
     if (err.code === 'ER_DUP_ENTRY') {
-      return res.status(409).json({ mensaje: 'Ese correo ya está en uso por otro usuario' });
+      return res.status(409).json({ mensaje: mensajeDuplicado(err.sqlMessage) });
     }
     console.error(err);
     res.status(500).json({ mensaje: 'Error al actualizar el usuario' });
@@ -122,6 +165,10 @@ router.put('/:id/estado', verificarToken, requierePermiso(req => req.body.activo
       return res.status(400).json({ mensaje: 'El campo "activo" debe ser true o false' });
     }
 
+    if (!(await usuarioModel.buscarPorId(req.params.id))) {
+      return res.status(404).json({ mensaje: 'Usuario no encontrado' });
+    }
+
     await usuarioModel.actualizarEstado(req.params.id, activo ? 1 : 0);
     res.json({ mensaje: activo ? 'Usuario activado' : 'Usuario inactivado' });
   } catch (err) {
@@ -153,6 +200,9 @@ function motivoNoSePuedeEliminar(sqlMessage) {
 // DELETE /api/usuarios/:id
 router.delete('/:id', verificarToken, requierePermiso('usuarios.eliminar'), async (req, res) => {
   try {
+    if (!(await usuarioModel.buscarPorId(req.params.id))) {
+      return res.status(404).json({ mensaje: 'Usuario no encontrado' });
+    }
     await usuarioModel.eliminar(req.params.id);
     res.json({ mensaje: 'Usuario eliminado correctamente' });
   } catch (err) {

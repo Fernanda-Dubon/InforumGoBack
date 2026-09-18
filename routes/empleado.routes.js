@@ -41,6 +41,23 @@ function esCorreoValido(valor) {
   return REGEX_CORREO.test(valor);
 }
 
+// Traduce el error de MySQL ("Duplicate entry 'x' for key 'empleados.correo'")
+// al campo real que chocó, en vez de asumir siempre que es código o identidad
+// (empleados también tiene un UNIQUE en correo).
+function mensajeDuplicado(sqlMessage) {
+  const clave = /for key '(?:[^.']+\.)?([^']+)'/.exec(sqlMessage || '');
+  switch (clave && clave[1]) {
+    case 'correo':
+      return 'Ese correo electrónico ya está en uso por otro empleado';
+    case 'identidad':
+      return 'Ya existe un empleado con esa identidad';
+    case 'codigo':
+      return 'Ese código ya está en uso por otro empleado';
+    default:
+      return 'El código, la identidad o el correo ya están en uso por otro empleado';
+  }
+}
+
 const uploadExcel = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 5 * 1024 * 1024 } // 5 MB
@@ -178,12 +195,18 @@ router.post('/', verificarToken, requierePermiso('empleados.crear'), async (req,
     if (!puesto) {
       return res.status(404).json({ mensaje: 'El puesto seleccionado no existe' });
     }
+    if (puesto.departamento_id !== Number(req.body.departamentoId)) {
+      return res.status(400).json({ mensaje: 'El puesto seleccionado no pertenece al departamento seleccionado' });
+    }
 
     const codigo = await empleadoModel.siguienteCodigo();
     const id = await empleadoModel.crear({ ...req.body, codigo });
 
     res.status(201).json({ id, codigo, mensaje: 'Empleado creado correctamente' });
   } catch (err) {
+    if (err.code === 'ER_DUP_ENTRY') {
+      return res.status(409).json({ mensaje: mensajeDuplicado(err.sqlMessage) });
+    }
     console.error(err);
     res.status(500).json({ mensaje: 'Error al crear el empleado' });
   }
@@ -334,12 +357,19 @@ router.put('/:id', verificarToken, requierePermiso('empleados.editar'), async (r
     if (!puesto) {
       return res.status(404).json({ mensaje: 'El puesto seleccionado no existe' });
     }
+    if (puesto.departamento_id !== Number(req.body.departamentoId)) {
+      return res.status(400).json({ mensaje: 'El puesto seleccionado no pertenece al departamento seleccionado' });
+    }
+
+    if (!(await empleadoModel.buscarPorId(req.params.id))) {
+      return res.status(404).json({ mensaje: 'Empleado no encontrado' });
+    }
 
     await empleadoModel.actualizar(req.params.id, req.body);
     res.json({ mensaje: 'Empleado actualizado correctamente' });
   } catch (err) {
     if (err.code === 'ER_DUP_ENTRY') {
-      return res.status(409).json({ mensaje: 'El código o la identidad ya están en uso por otro empleado' });
+      return res.status(409).json({ mensaje: mensajeDuplicado(err.sqlMessage) });
     }
     console.error(err);
     res.status(500).json({ mensaje: 'Error al actualizar el empleado' });
@@ -354,6 +384,10 @@ router.put('/:id/estado', verificarToken, requierePermiso(req => req.body.activo
       return res.status(400).json({ mensaje: 'El campo "activo" debe ser true o false' });
     }
 
+    if (!(await empleadoModel.buscarPorId(req.params.id))) {
+      return res.status(404).json({ mensaje: 'Empleado no encontrado' });
+    }
+
     await empleadoModel.actualizarEstado(req.params.id, activo ? 1 : 0);
     res.json({ mensaje: activo ? 'Empleado activado' : 'Empleado inactivado' });
   } catch (err) {
@@ -365,6 +399,9 @@ router.put('/:id/estado', verificarToken, requierePermiso(req => req.body.activo
 // DELETE /api/empleados/:id
 router.delete('/:id', verificarToken, requierePermiso('empleados.eliminar'), async (req, res) => {
   try {
+    if (!(await empleadoModel.buscarPorId(req.params.id))) {
+      return res.status(404).json({ mensaje: 'Empleado no encontrado' });
+    }
     await empleadoModel.eliminar(req.params.id);
     res.json({ mensaje: 'Empleado eliminado correctamente' });
   } catch (err) {

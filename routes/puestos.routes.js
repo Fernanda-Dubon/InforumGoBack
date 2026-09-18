@@ -65,6 +65,10 @@ router.put('/:id', verificarToken, requierePermiso('puestos.editar'), async (req
       return res.status(404).json({ mensaje: 'El departamento seleccionado no existe' });
     }
 
+    if (!(await puestoModel.buscarPorId(req.params.id))) {
+      return res.status(404).json({ mensaje: 'Puesto no encontrado' });
+    }
+
     await puestoModel.actualizar(req.params.id, nombre.trim(), descripcion, departamentoId);
     res.json({ mensaje: 'Puesto actualizado correctamente' });
   } catch (err) {
@@ -78,6 +82,9 @@ router.put('/:id', verificarToken, requierePermiso('puestos.editar'), async (req
 
 router.delete('/:id', verificarToken, requierePermiso('puestos.eliminar'), async (req, res) => {
   try {
+    if (!(await puestoModel.buscarPorId(req.params.id))) {
+      return res.status(404).json({ mensaje: 'Puesto no encontrado' });
+    }
     await puestoModel.eliminar(req.params.id);
     res.json({ mensaje: 'Puesto eliminado correctamente' });
   } catch (err) {

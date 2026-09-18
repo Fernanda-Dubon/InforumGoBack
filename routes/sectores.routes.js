@@ -51,6 +51,10 @@ router.post('/', verificarToken, requierePermiso('sectores.crear'), async (req, 
 // DELETE /api/sectores/:id (bloqueado si algún cliente ya lo usa)
 router.delete('/:id', verificarToken, requierePermiso('sectores.eliminar'), async (req, res) => {
   try {
+    if (!(await sectorModel.buscarPorId(req.params.id))) {
+      return res.status(404).json({ mensaje: 'Sector no encontrado' });
+    }
+
     const enUso = await sectorModel.estaEnUso(req.params.id);
     if (enUso) {
       return res.status(409).json({ mensaje: 'No se puede eliminar: hay clientes asignados a este sector' });
