@@ -98,9 +98,7 @@ router.post('/olvide-password', async (req, res) => {
     await tokenRecuperacionModel.invalidarTokensDeUsuario(usuario.id);
 
     const token = crypto.randomBytes(32).toString('hex');
-    const expiraEn = new Date(Date.now() + 60 * 60 * 1000); // 1 hora
-
-    await tokenRecuperacionModel.crear(usuario.id, token, expiraEn);
+    await tokenRecuperacionModel.crear(usuario.id, token); // válido 1 hora (calculado por la base de datos)
 
     const enlace = `${FRONTEND_URL}/restablecer-password?token=${token}`;
 
@@ -123,13 +121,8 @@ router.post('/olvide-password', async (req, res) => {
 // GET /api/auth/verificar-token-reset/:token
 router.get('/verificar-token-reset/:token', async (req, res) => {
   try {
-    const registro = await tokenRecuperacionModel.buscarPorToken(req.params.token);
-
-    if (!registro || registro.usado || new Date(registro.expira_en) < new Date()) {
-      return res.json({ valido: false });
-    }
-
-    res.json({ valido: true });
+    const valido = await tokenRecuperacionModel.esValido(req.params.token);
+    res.json({ valido });
   } catch (err) {
     console.error('Error al verificar token:', err);
     res.status(500).json({ mensaje: 'Error al verificar el enlace' });
@@ -144,16 +137,16 @@ router.post('/restablecer-password', async (req, res) => {
     if (!token || !passwordNueva) {
       return res.status(400).json({ mensaje: 'Faltan datos obligatorios' });
     }
-    if (passwordNueva.length < 6) {
-      return res.status(400).json({ mensaje: 'La contraseña debe tener al menos 6 caracteres' });
+    if (passwordNueva.length < 8) {
+      return res.status(400).json({ mensaje: 'La contraseña debe tener al menos 8 caracteres' });
     }
 
-    const registro = await tokenRecuperacionModel.buscarPorToken(token);
-
-    if (!registro || registro.usado || new Date(registro.expira_en) < new Date()) {
+    const valido = await tokenRecuperacionModel.esValido(token);
+    if (!valido) {
       return res.status(400).json({ mensaje: 'Este enlace no es válido o ya expiró. Solicita uno nuevo.' });
     }
 
+    const registro = await tokenRecuperacionModel.buscarPorToken(token);
     const passwordHash = await bcrypt.hash(passwordNueva, 10);
     await actualizarPassword(registro.usuario_id, passwordHash);
     await tokenRecuperacionModel.marcarComoUsado(registro.id);

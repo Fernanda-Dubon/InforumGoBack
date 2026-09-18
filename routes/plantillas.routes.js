@@ -32,6 +32,11 @@ router.post('/', verificarToken, requierePermiso('plantillas.crear'), async (req
       return res.status(400).json({ mensaje: 'Nombre, asunto y cuerpo son obligatorios' });
     }
 
+    const existente = await plantillaModel.buscarPorNombre(nombre);
+    if (existente) {
+      return res.status(409).json({ mensaje: 'Ya existe una plantilla con ese nombre' });
+    }
+
     const id = await plantillaModel.crear({ nombre, asunto, cuerpo, creadoPorUsuarioId: req.usuario.id });
     res.status(201).json({ id, mensaje: 'Plantilla creada correctamente' });
   } catch (err) {
@@ -47,6 +52,11 @@ router.put('/:id', verificarToken, requierePermiso('plantillas.editar'), async (
       return res.status(400).json({ mensaje: 'Nombre, asunto y cuerpo son obligatorios' });
     }
 
+    const existente = await plantillaModel.buscarPorNombre(nombre, req.params.id);
+    if (existente) {
+      return res.status(409).json({ mensaje: 'Ya existe una plantilla con ese nombre' });
+    }
+
     await plantillaModel.actualizar(req.params.id, { nombre, asunto, cuerpo });
     res.json({ mensaje: 'Plantilla actualizada correctamente' });
   } catch (err) {
@@ -58,6 +68,10 @@ router.put('/:id', verificarToken, requierePermiso('plantillas.editar'), async (
 router.put('/:id/estado', verificarToken, requierePermiso('plantillas.cambiar_estado'), async (req, res) => {
   try {
     const { activa } = req.body;
+    if (typeof activa !== 'boolean') {
+      return res.status(400).json({ mensaje: 'El campo "activa" debe ser true o false' });
+    }
+
     await plantillaModel.actualizarEstado(req.params.id, activa ? 1 : 0);
     res.json({ mensaje: activa ? 'Plantilla activada' : 'Plantilla desactivada' });
   } catch (err) {

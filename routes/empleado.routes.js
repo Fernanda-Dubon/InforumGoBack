@@ -169,6 +169,16 @@ router.post('/', verificarToken, requierePermiso('empleados.crear'), async (req,
       return res.status(409).json({ mensaje: 'Ya existe un empleado con esa identidad' });
     }
 
+    const departamento = await departamentoModel.buscarPorId(req.body.departamentoId);
+    if (!departamento) {
+      return res.status(404).json({ mensaje: 'El departamento seleccionado no existe' });
+    }
+
+    const puesto = await puestoModel.buscarPorId(req.body.puestoId);
+    if (!puesto) {
+      return res.status(404).json({ mensaje: 'El puesto seleccionado no existe' });
+    }
+
     const codigo = await empleadoModel.siguienteCodigo();
     const id = await empleadoModel.crear({ ...req.body, codigo });
 
@@ -313,6 +323,16 @@ router.put('/:id', verificarToken, requierePermiso('empleados.editar'), async (r
     }
     if (!esCorreoValido(req.body.correo)) {
       return res.status(400).json({ mensaje: 'El correo electrónico no es válido' });
+    }
+
+    const departamento = await departamentoModel.buscarPorId(req.body.departamentoId);
+    if (!departamento) {
+      return res.status(404).json({ mensaje: 'El departamento seleccionado no existe' });
+    }
+
+    const puesto = await puestoModel.buscarPorId(req.body.puestoId);
+    if (!puesto) {
+      return res.status(404).json({ mensaje: 'El puesto seleccionado no existe' });
     }
 
     await empleadoModel.actualizar(req.params.id, req.body);

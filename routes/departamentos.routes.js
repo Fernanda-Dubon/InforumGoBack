@@ -2,6 +2,7 @@ const express = require('express');
 const verificarToken = require('../middleware/verificarToken');
 const requierePermiso = require('../middleware/requierePermiso');
 const departamentoModel = require('../models/departamento.model');
+const { buscarPorId: buscarUsuarioPorId } = require('../models/usuario.model');
 
 const router = express.Router();
 
@@ -43,6 +44,9 @@ router.post('/', verificarToken, requierePermiso('departamentos.crear'), async (
     if (!nombre || !nombre.trim()) {
       return res.status(400).json({ mensaje: 'El nombre del departamento es obligatorio' });
     }
+    if (jefeUsuarioId && !(await buscarUsuarioPorId(jefeUsuarioId))) {
+      return res.status(404).json({ mensaje: 'El usuario seleccionado como jefe no existe' });
+    }
     const id = await departamentoModel.crear(nombre.trim(), descripcion, jefeUsuarioId);
     res.status(201).json({ id, mensaje: 'Departamento creado correctamente' });
   } catch (err) {
@@ -57,6 +61,9 @@ router.put('/:id', verificarToken, requierePermiso('departamentos.editar'), asyn
     const { nombre, descripcion, jefeUsuarioId } = req.body;
     if (!nombre || !nombre.trim()) {
       return res.status(400).json({ mensaje: 'El nombre del departamento es obligatorio' });
+    }
+    if (jefeUsuarioId && !(await buscarUsuarioPorId(jefeUsuarioId))) {
+      return res.status(404).json({ mensaje: 'El usuario seleccionado como jefe no existe' });
     }
     await departamentoModel.actualizar(req.params.id, nombre.trim(), descripcion, jefeUsuarioId);
     res.json({ mensaje: 'Departamento actualizado correctamente' });

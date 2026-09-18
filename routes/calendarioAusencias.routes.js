@@ -4,11 +4,16 @@ const requierePermiso = require('../middleware/requierePermiso');
 const ausenciaModel = require('../models/ausenciaCalendario.model');
 const departamentoModel = require('../models/departamento.model');
 const empleadoModel = require('../models/empleado.model');
+const disponibilidadModel = require('../models/disponibilidad.model');
 
 const router = express.Router();
 
 function veTodaLaEmpresa(req) {
   return (req.usuario.permisos || []).includes('general.ver_toda_empresa');
+}
+
+function formatearFecha(fecha) {
+  return new Date(fecha).toISOString().substring(0, 10);
 }
 
 async function departamentosLideradosPor(usuarioId) {
@@ -112,6 +117,13 @@ router.post('/', verificarToken, requierePermiso('calendario.registrar'), async 
       if (!idsLiderados.includes(empleado.departamento_id)) {
         return res.status(403).json({ mensaje: 'Solo puedes registrar ausencias de tu propio departamento' });
       }
+    }
+
+    const conflicto = await disponibilidadModel.existeTraslape(empleadoId, fechaInicio, fechaFin);
+    if (conflicto) {
+      return res.status(409).json({
+        mensaje: `Ya existe un(a) ${conflicto.tipo} registrado(a) del ${formatearFecha(conflicto.fecha_inicio)} al ${formatearFecha(conflicto.fecha_fin)} que se traslapa con estas fechas.`
+      });
     }
 
     const id = await ausenciaModel.crearInjustificada({

@@ -15,6 +15,15 @@ async function buscarPorId(id) {
   return rows[0];
 }
 
+// excluirId se usa al editar, para que no choque contra sí misma.
+async function buscarPorNombre(nombre, excluirId = null) {
+  const [rows] = await pool.query(
+    'SELECT id FROM plantillas_correo WHERE nombre = ? AND (? IS NULL OR id != ?)',
+    [nombre, excluirId, excluirId]
+  );
+  return rows[0];
+}
+
 async function crear(datos) {
   const [result] = await pool.query(
     `INSERT INTO plantillas_correo (nombre, asunto, cuerpo, creado_por_usuario_id)
@@ -39,11 +48,12 @@ async function eliminar(id) {
   await pool.query('DELETE FROM plantillas_correo WHERE id = ?', [id]);
 }
 
-module.exports = { 
-    listarTodas, 
-    buscarPorId, 
-    crear, 
-    actualizar, 
-    actualizarEstado, 
-    eliminar 
+module.exports = {
+    listarTodas,
+    buscarPorId,
+    buscarPorNombre,
+    crear,
+    actualizar,
+    actualizarEstado,
+    eliminar
 };

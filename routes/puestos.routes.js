@@ -2,6 +2,7 @@ const express = require('express');
 const verificarToken = require('../middleware/verificarToken');
 const requierePermiso = require('../middleware/requierePermiso');
 const puestoModel = require('../models/puesto.model');
+const departamentoModel = require('../models/departamento.model');
 
 const router = express.Router();
 
@@ -36,6 +37,11 @@ router.post('/', verificarToken, requierePermiso('puestos.crear'), async (req, r
       return res.status(400).json({ mensaje: 'Nombre y departamento son obligatorios' });
     }
 
+    const departamento = await departamentoModel.buscarPorId(departamentoId);
+    if (!departamento) {
+      return res.status(404).json({ mensaje: 'El departamento seleccionado no existe' });
+    }
+
     const id = await puestoModel.crear(nombre.trim(), descripcion, departamentoId);
     res.status(201).json({ id, mensaje: 'Puesto creado correctamente' });
   } catch (err) {
@@ -52,6 +58,11 @@ router.put('/:id', verificarToken, requierePermiso('puestos.editar'), async (req
     const { nombre, descripcion, departamentoId } = req.body;
     if (!nombre || !nombre.trim() || !departamentoId) {
       return res.status(400).json({ mensaje: 'Nombre y departamento son obligatorios' });
+    }
+
+    const departamento = await departamentoModel.buscarPorId(departamentoId);
+    if (!departamento) {
+      return res.status(404).json({ mensaje: 'El departamento seleccionado no existe' });
     }
 
     await puestoModel.actualizar(req.params.id, nombre.trim(), descripcion, departamentoId);

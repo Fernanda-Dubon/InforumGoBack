@@ -106,7 +106,7 @@ router.post('/', verificarToken, requierePermiso('envios.crear'), async (req, re
 });
 
 // PUT /api/envios/:id/cancelar
-router.put('/:id/cancelar', verificarToken, requierePermiso('envios.crear'), async (req, res) => {
+router.put('/:id/cancelar', verificarToken, requierePermiso('envios.cancelar'), async (req, res) => {
   try {
     const envio = await envioModel.buscarPorId(req.params.id);
     if (!envio) return res.status(404).json({ mensaje: 'Envío no encontrado' });
