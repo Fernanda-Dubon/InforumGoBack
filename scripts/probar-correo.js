@@ -22,9 +22,10 @@
 //     proveedor de correo transaccional (Resend, SendGrid, etc.) en su lugar.
 
 require('dotenv').config();
-const { transporter } = require('../utils/mailer');
+const { crearTransportador } = require('../utils/mailer');
 
 async function main() {
+  const transporter = await crearTransportador();
   console.log('--- Variables de entorno ---');
   console.log('EMAIL_USER:', process.env.EMAIL_USER || '(vacío)');
   console.log('EMAIL_APP_PASSWORD:', process.env.EMAIL_APP_PASSWORD ? `${process.env.EMAIL_APP_PASSWORD.length} caracteres` : '(vacío)');

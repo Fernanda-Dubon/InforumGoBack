@@ -1,21 +1,46 @@
 const nodemailer = require('nodemailer');
+const dns = require('dns');
 
-const transporter = nodemailer.createTransport({
-  service: 'gmail',
-  auth: {
-    user: process.env.EMAIL_USER,
-    pass: process.env.EMAIL_APP_PASSWORD
-  },
-  // Fuerza IPv4 al conectar con Gmail — igual que en db.js, algunos
-  // proveedores (Render) no tienen salida IPv6 funcional y la conexión
-  // falla con ENETUNREACH si Node intenta resolver smtp.gmail.com por IPv6.
-  family: 4
-});
+const HOST_GMAIL = 'smtp.gmail.com';
+
+// nodemailer resuelve tanto direcciones IPv4 como IPv6 de smtp.gmail.com y
+// luego ELIGE UNA AL AZAR para conectarse (así lo hace su resolutor interno,
+// sin importar ninguna opción "family" — esa opción no la usa). Por eso el
+// envío era intermitente en Render: si la IP elegida al azar era IPv6,
+// fallaba con ENETUNREACH porque Render no tiene salida IPv6 funcional.
+// Para evitarlo del todo, resolvemos nosotros mismos la IP (con
+// dns.lookup, que sí respeta "family") y se la damos a nodemailer como
+// host literal — así nodemailer nunca hace su propia resolución dual-stack.
+function resolverIPv4Gmail() {
+  return new Promise((resolve, reject) => {
+    dns.lookup(HOST_GMAIL, { family: 4 }, (err, address) => {
+      if (err) return reject(err);
+      resolve(address);
+    });
+  });
+}
+
+async function crearTransportador() {
+  const host = await resolverIPv4Gmail();
+  return nodemailer.createTransport({
+    host,
+    port: 465,
+    secure: true,
+    // El certificado de Gmail se valida contra "smtp.gmail.com", no contra
+    // la IP — hay que indicarlo explícitamente para el SNI/TLS.
+    tls: { servername: HOST_GMAIL },
+    auth: {
+      user: process.env.EMAIL_USER,
+      pass: process.env.EMAIL_APP_PASSWORD
+    }
+  });
+}
 
 async function enviarCorreo(destinatarios, asunto, html) {
   if (!destinatarios || destinatarios.length === 0) return;
 
   try {
+    const transporter = await crearTransportador();
     await transporter.sendMail({
       from: `"${process.env.EMAIL_FROM_NAME}" <${process.env.EMAIL_USER}>`,
       to: destinatarios.join(', '),
@@ -33,4 +58,4 @@ async function enviarCorreo(destinatarios, asunto, html) {
   }
 }
 
-module.exports = { enviarCorreo, transporter };
+module.exports = { enviarCorreo, crearTransportador };
