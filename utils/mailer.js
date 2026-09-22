@@ -24,8 +24,9 @@ async function crearTransportador() {
   const host = await resolverIPv4Gmail();
   return nodemailer.createTransport({
     host,
-    port: 465,
-    secure: true,
+    port: 587,
+    secure: false, // STARTTLS — el puerto 465 (SSL directo) lo bloquean algunos hostings gratuitos
+    requireTLS: true,
     // El certificado de Gmail se valida contra "smtp.gmail.com", no contra
     // la IP — hay que indicarlo explícitamente para el SNI/TLS.
     tls: { servername: HOST_GMAIL },
