@@ -5,7 +5,11 @@ const transporter = nodemailer.createTransport({
   auth: {
     user: process.env.EMAIL_USER,
     pass: process.env.EMAIL_APP_PASSWORD
-  }
+  },
+  // Fuerza IPv4 al conectar con Gmail — igual que en db.js, algunos
+  // proveedores (Render) no tienen salida IPv6 funcional y la conexión
+  // falla con ENETUNREACH si Node intenta resolver smtp.gmail.com por IPv6.
+  family: 4
 });
 
 async function enviarCorreo(destinatarios, asunto, html) {
