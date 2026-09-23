@@ -1,71 +1,37 @@
-// Diagnóstico rápido del envío de correo con Gmail, sin pasar por toda la app.
+// Diagnóstico rápido del envío de correo con Resend, sin pasar por toda la app.
 //
 // Uso:
 //   node scripts/probar-correo.js tu-correo-de-prueba@gmail.com
 //
-// Qué hace:
-//   1. Verifica que las variables de entorno estén cargadas.
-//   2. Verifica la conexión/autenticación SMTP contra Gmail (transporter.verify()).
-//   3. Si lo anterior funciona, envía un correo de prueba.
-//
-// Si falla en el paso 2, el problema es de credenciales/cuenta de Gmail, no del
-// código de la app. Los errores más comunes:
-//   - code: 'EAUTH' -> usuario/contraseña de aplicación incorrectos, o la
-//     verificación en 2 pasos está desactivada en la cuenta de Gmail
-//     (sin 2FA, las contraseñas de aplicación no funcionan).
-//   - "Please log in via your web browser" -> Gmail bloqueó el inicio de
-//     sesión por actividad sospechosa. Entra a myaccount.google.com/security
-//     con esa cuenta y aprueba/desbloquea el acceso.
-//   - code: 'ETIMEDOUT' / 'ESOCKET' -> el servidor donde corre el backend
-//     tiene bloqueado el puerto saliente 465/587 (típico en hostings
-//     compartidos/gratuitos). Hay que pedir que lo habiliten o usar un
-//     proveedor de correo transaccional (Resend, SendGrid, etc.) en su lugar.
+// Si falla, revisa el mensaje que se imprime arriba del resultado:
+//   - 401/403 -> la RESEND_API_KEY es incorrecta o no tiene permiso de envío.
+//   - 403 "domain is not verified" -> EMAIL_FROM usa un dominio que no está
+//     verificado en Resend.
+//   - 422 -> alguna dirección o campo tiene un formato inválido.
 
 require('dotenv').config();
-const { crearTransportador } = require('../utils/mailer');
+const { enviarCorreo } = require('../utils/mailer');
 
 async function main() {
-  const transporter = await crearTransportador();
   console.log('--- Variables de entorno ---');
-  console.log('EMAIL_USER:', process.env.EMAIL_USER || '(vacío)');
-  console.log('EMAIL_APP_PASSWORD:', process.env.EMAIL_APP_PASSWORD ? `${process.env.EMAIL_APP_PASSWORD.length} caracteres` : '(vacío)');
-  console.log('EMAIL_FROM_NAME:', process.env.EMAIL_FROM_NAME || '(vacío)');
-
-  if (!process.env.EMAIL_USER || !process.env.EMAIL_APP_PASSWORD) {
-    console.error('\n❌ Faltan EMAIL_USER o EMAIL_APP_PASSWORD en el .env');
-    process.exit(1);
-  }
-
-  console.log('\n--- Verificando conexión SMTP con Gmail ---');
-  try {
-    await transporter.verify();
-    console.log('✅ Conexión y autenticación con Gmail OK.');
-  } catch (err) {
-    console.error('❌ Falló la verificación SMTP:');
-    console.error({ mensaje: err.message, codigo: err.code, respuestaServidor: err.response });
-    process.exit(1);
-  }
+  console.log('RESEND_API_KEY:', process.env.RESEND_API_KEY ? `${process.env.RESEND_API_KEY.length} caracteres` : '(vacío)');
+  console.log('EMAIL_FROM:', process.env.EMAIL_FROM || '(vacío)');
 
   const destino = process.argv[2];
   if (!destino) {
-    console.log('\n(No se indicó un correo de destino, solo se probó la conexión. Ej: node scripts/probar-correo.js tu@correo.com)');
-    process.exit(0);
+    console.log('\nIndica un correo de destino. Ej: node scripts/probar-correo.js tu@correo.com');
+    process.exit(1);
   }
 
   console.log(`\n--- Enviando correo de prueba a ${destino} ---`);
-  try {
-    const info = await transporter.sendMail({
-      from: `"${process.env.EMAIL_FROM_NAME}" <${process.env.EMAIL_USER}>`,
-      to: destino,
-      subject: 'Prueba de correo — InforumGo',
-      html: '<p>Si ves este correo, el envío desde el backend está funcionando correctamente.</p>'
-    });
-    console.log('✅ Correo enviado. messageId:', info.messageId);
-  } catch (err) {
-    console.error('❌ Falló el envío:');
-    console.error({ mensaje: err.message, codigo: err.code, respuestaServidor: err.response });
-    process.exit(1);
-  }
+  const enviado = await enviarCorreo(
+    [destino],
+    'Prueba de correo — InforumGo',
+    '<p>Si ves este correo, el envío desde el backend está funcionando correctamente.</p>'
+  );
+
+  console.log(enviado ? '✅ Correo enviado.' : '❌ Falló el envío (ver el error impreso arriba).');
+  process.exitCode = enviado ? 0 : 1;
 }
 
 main();

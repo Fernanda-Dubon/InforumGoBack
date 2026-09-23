@@ -1,39 +1,28 @@
-const nodemailer = require('nodemailer');
-const dns = require('dns');
+// Envío de correos por la API HTTPS de Resend (puerto 443).
+// No se usa SMTP porque Render bloquea la salida a los puertos 25/465/587
+// en el plan gratuito.
+//
+// Variables de entorno necesarias:
+//   RESEND_API_KEY -> API key de Resend
+//   EMAIL_FROM     -> remitente, ej: InforumGo <notificaciones@inforumgo.com>
+//                     (debe ser una dirección del dominio verificado en Resend)
 
-const HOST_GMAIL = 'smtp.gmail.com';
+const RESEND_URL = 'https://api.resend.com/emails';
+const TIMEOUT_MS = 15000;
 
-// nodemailer resuelve tanto direcciones IPv4 como IPv6 de smtp.gmail.com y
-// luego ELIGE UNA AL AZAR para conectarse (así lo hace su resolutor interno,
-// sin importar ninguna opción "family" — esa opción no la usa). Por eso el
-// envío era intermitente en Render: si la IP elegida al azar era IPv6,
-// fallaba con ENETUNREACH porque Render no tiene salida IPv6 funcional.
-// Para evitarlo del todo, resolvemos nosotros mismos la IP (con
-// dns.lookup, que sí respeta "family") y se la damos a nodemailer como
-// host literal — así nodemailer nunca hace su propia resolución dual-stack.
-function resolverIPv4Gmail() {
-  return new Promise((resolve, reject) => {
-    dns.lookup(HOST_GMAIL, { family: 4 }, (err, address) => {
-      if (err) return reject(err);
-      resolve(address);
-    });
-  });
+function esperar(ms) {
+  return new Promise(resolve => setTimeout(resolve, ms));
 }
 
-async function crearTransportador() {
-  const host = await resolverIPv4Gmail();
-  return nodemailer.createTransport({
-    host,
-    port: 587,
-    secure: false, // STARTTLS — el puerto 465 (SSL directo) lo bloquean algunos hostings gratuitos
-    requireTLS: true,
-    // El certificado de Gmail se valida contra "smtp.gmail.com", no contra
-    // la IP — hay que indicarlo explícitamente para el SNI/TLS.
-    tls: { servername: HOST_GMAIL },
-    auth: {
-      user: process.env.EMAIL_USER,
-      pass: process.env.EMAIL_APP_PASSWORD
-    }
+async function llamarResend(cuerpo) {
+  return fetch(RESEND_URL, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${process.env.RESEND_API_KEY}`,
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify(cuerpo),
+    signal: AbortSignal.timeout(TIMEOUT_MS)
   });
 }
 
@@ -45,23 +34,33 @@ async function crearTransportador() {
 async function enviarCorreo(destinatarios, asunto, html) {
   if (!destinatarios || destinatarios.length === 0) return false;
 
+  if (!process.env.RESEND_API_KEY || !process.env.EMAIL_FROM) {
+    console.error('Error al enviar correo: faltan RESEND_API_KEY o EMAIL_FROM en las variables de entorno');
+    return false;
+  }
+
+  const cuerpo = { from: process.env.EMAIL_FROM, to: destinatarios, subject: asunto, html };
+
   try {
-    const transporter = await crearTransportador();
-    await transporter.sendMail({
-      from: `"${process.env.EMAIL_FROM_NAME}" <${process.env.EMAIL_USER}>`,
-      to: destinatarios.join(', '),
-      subject: asunto,
-      html
-    });
+    let respuesta = await llamarResend(cuerpo);
+
+    // Resend limita a 2 peticiones por segundo; si se pasa, reintenta una vez.
+    if (respuesta.status === 429) {
+      await esperar(1000);
+      respuesta = await llamarResend(cuerpo);
+    }
+
+    if (!respuesta.ok) {
+      const detalle = await respuesta.text();
+      console.error('Error al enviar correo:', { estado: respuesta.status, respuestaServidor: detalle });
+      return false;
+    }
+
     return true;
   } catch (err) {
-    console.error('Error al enviar correo:', {
-      mensaje: err.message,
-      codigo: err.code,           // ej. EAUTH, ESOCKET, ETIMEDOUT
-      respuestaServidor: err.response // texto que devuelve Gmail (muy útil)
-    });
+    console.error('Error al enviar correo:', { mensaje: err.message, codigo: err.name });
     return false;
   }
 }
 
-module.exports = { enviarCorreo, crearTransportador };
+module.exports = { enviarCorreo };
