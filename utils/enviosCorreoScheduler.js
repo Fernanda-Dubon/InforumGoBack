@@ -22,16 +22,18 @@ async function procesarEnvio(envio) {
       continue;
     }
 
-    try {
-      await enviarCorreo(
-        [d.correo],
-        personalizar(envio.asunto, d),
-        personalizar(envio.cuerpo, d).replace(/\n/g, '<br>')
-      );
+    // enviarCorreo nunca lanza el error (lo registra internamente), así que
+    // hay que revisar su valor de retorno para saber si de verdad se envió.
+    const enviado = await enviarCorreo(
+      [d.correo],
+      personalizar(envio.asunto, d),
+      personalizar(envio.cuerpo, d).replace(/\n/g, '<br>')
+    );
+
+    if (enviado) {
       await envioModel.marcarDestinatarioEnviado(d.id);
-    } catch (err) {
-      console.error(`Error enviando a ${d.correo}:`, err.message);
-      await envioModel.marcarDestinatarioFallido(d.id, err.message);
+    } else {
+      await envioModel.marcarDestinatarioFallido(d.id, 'No se pudo conectar con el servidor de correo. Revisa los logs del servidor.');
     }
   }
 

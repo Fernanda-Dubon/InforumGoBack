@@ -37,8 +37,13 @@ async function crearTransportador() {
   });
 }
 
+// Nunca lanza el error (un fallo de correo no debe tumbar la petición
+// principal), pero SÍ devuelve si de verdad se envió o no — quien la llama
+// y necesite saberlo (ej. el registro de "Envíos de Correo", que le muestra
+// al usuario si cada destinatario lo recibió) debe revisar el valor de
+// retorno en vez de un try/catch, porque esta función nunca lanza.
 async function enviarCorreo(destinatarios, asunto, html) {
-  if (!destinatarios || destinatarios.length === 0) return;
+  if (!destinatarios || destinatarios.length === 0) return false;
 
   try {
     const transporter = await crearTransportador();
@@ -48,14 +53,14 @@ async function enviarCorreo(destinatarios, asunto, html) {
       subject: asunto,
       html
     });
+    return true;
   } catch (err) {
-    // Un fallo al enviar correo NUNCA debe tumbar la petición principal
-    // (crear la solicitud sí debe guardarse aunque el correo falle)
     console.error('Error al enviar correo:', {
       mensaje: err.message,
       codigo: err.code,           // ej. EAUTH, ESOCKET, ETIMEDOUT
       respuestaServidor: err.response // texto que devuelve Gmail (muy útil)
     });
+    return false;
   }
 }
 
