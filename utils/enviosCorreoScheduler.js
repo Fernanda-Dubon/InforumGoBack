@@ -1,23 +1,20 @@
-const cron = require('node-cron');
+const cron = require('node-cron'); //librería node-cron (Ejecuta una función automáticamente cada cierto tiempo)
 const envioModel = require('../models/envioCorreo.model');
 const { enviarCorreo } = require('./mailer');
 
-function personalizar(texto, cliente) {
+function personalizar(texto, cliente) { //Esta función cambia un placeholder por un dato real
   return texto
-    .replace(/\{\{\s*nombre_empresa\s*\}\}/g, cliente.nombre_empresa || '')
-    .replace(/\{\{\s*nombre_contacto\s*\}\}/g, cliente.nombre_contacto || '');
+  .replace(/\{\{\s*nombre_empresa\s*\}\}/g, cliente.nombre_empresa || '') //g= reemplaza todas las veces
+  .replace(/\{\{\s*nombre_contacto\s*\}\}/g, cliente.nombre_contacto || '');
 }
 
-// Envía a todos los destinatarios Pendientes de un envío, uno por uno, y deja
-// el registro de quién sí y quién no lo recibió (por si algún correo falla,
-// el resto sigue su curso normal).
-async function procesarEnvio(envio) {
-  await envioModel.actualizarEstadoEnvio(envio.id, 'Enviando');
+async function procesarEnvio(envio) { //Función que procesa el envío 1 x 1
+  await envioModel.actualizarEstadoEnvio(envio.id, 'Enviando'); //cambia el estado durante se envía
 
-  const destinatarios = await envioModel.destinatariosPendientes(envio.id);
+  const destinatarios = await envioModel.destinatariosPendientes(envio.id); //Lista de destinatarios con estado "Pendiente"
 
-  for (const d of destinatarios) {
-    if (!d.correo) {
+  for (const d of destinatarios) { //Recorre c/u, d es un objeto con los datos
+    if (!d.correo) { //salta al siguiente
       await envioModel.marcarDestinatarioFallido(d.id, 'El cliente no tiene correo registrado');
       continue;
     }
@@ -30,17 +27,17 @@ async function procesarEnvio(envio) {
       personalizar(envio.cuerpo, d).replace(/\n/g, '<br>')
     );
 
-    if (enviado) {
+    if (enviado) { //Log en render
       await envioModel.marcarDestinatarioEnviado(d.id);
     } else {
       await envioModel.marcarDestinatarioFallido(d.id, 'No se pudo conectar con el servidor de correo. Revisa los logs del servidor.');
     }
   }
 
-  await envioModel.actualizarEstadoEnvio(envio.id, 'Completado');
+  await envioModel.actualizarEstadoEnvio(envio.id, 'Completado'); //ya procesó el envío 
 }
 
-async function revisarEnviosProgramados() {
+async function revisarEnviosProgramados() { 
   const pendientes = await envioModel.listarProgramadosParaEnviar();
   for (const envio of pendientes) {
     const completo = await envioModel.buscarPorId(envio.id);
@@ -50,15 +47,19 @@ async function revisarEnviosProgramados() {
 
 // Corre cada 5 minutos (mismo patrón que el scheduler de anuncios).
 function iniciarSchedulerEnviosCorreo() {
-  cron.schedule('*/5 * * * *', async () => {
+  cron.schedule('*/5 * * * *', async () => { //5min, hrs, dmd, es decir, corre cada 5min
     try {
       await revisarEnviosProgramados();
-    } catch (err) {
+    } catch (err) { //imprime el log y permite que scheduler siga vivo para el proximo ciclo de 5min
       console.error('Error en el scheduler de envíos de correo:', err);
     }
   });
 
-  console.log('Scheduler de envíos de correo iniciado (revisa cada 5 minutos).');
+  console.log('Scheduler de envíos de correo iniciado (revisa cada 5 minutos).'); //Solo se muestra al iniciar el servidor
 }
 
-module.exports = { iniciarSchedulerEnviosCorreo, revisarEnviosProgramados, procesarEnvio };
+module.exports = { 
+  iniciarSchedulerEnviosCorreo, 
+  revisarEnviosProgramados, 
+  procesarEnvio 
+};

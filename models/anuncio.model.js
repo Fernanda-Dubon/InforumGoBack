@@ -1,12 +1,13 @@
-const pool = require('../db');
+const pool = require('../db'); //importar para tener conexión con la base de datos
 
-async function crear(datos) {
+async function crear(datos) { //Recibe un objeto "datos"
   const [result] = await pool.query(
-    `INSERT INTO anuncios (titulo, contenido, departamento_id, fecha_publicacion, notificado, creado_por_usuario_id)
-     VALUES (?, ?, ?, ?, ?, ?)`,
-    [datos.titulo, datos.contenido, datos.departamentoId, datos.fechaPublicacion, datos.notificado ? 1 : 0, datos.creadoPorUsuarioId]
+    `INSERT INTO anuncios (titulo, contenido, departamento_id, fecha_publicacion, notificado, creado_por_usuario_id) 
+     VALUES (?, ?, ?, ?, ?, ?)`, //De esta forma no se pegan datos //snake_case
+     //En este array se insertan los datos ordenadamente
+    [datos.titulo, datos.contenido, datos.departamentoId, datos.fechaPublicacion, datos.notificado ? 1 : 0, datos.creadoPorUsuarioId] //Si se notifica 1 sino 0, camelCase 
   );
-  return result.insertId;
+  return result.insertId; 
 }
 
 async function listarTodos() {
@@ -22,13 +23,10 @@ async function listarTodos() {
   return rows;
 }
 
-// Anuncios que puede VER un usuario que no gestiona todo:
-// - "Todos" (departamento_id NULL) ya publicados
-// - Los de sus propios departamentos (publicados, o programados si los lidera —
-//   para que un jefe pueda ver/editar los suyos antes de que salgan)
+// Anuncios que puede VER un usuario que no es admin
 async function listarVisiblesPara(departamentoIds, incluirProgramadosPropios) {
   if (!departamentoIds || departamentoIds.length === 0) {
-    const [rows] = await pool.query(
+    const [rows] = await pool.query( //Solo generales
       `SELECT a.*, u.nombre AS autor_nombre, r.nombre AS autor_rol, d.nombre AS departamento_nombre
        FROM anuncios a
        JOIN usuarios u ON u.id = a.creado_por_usuario_id
@@ -40,7 +38,7 @@ async function listarVisiblesPara(departamentoIds, incluirProgramadosPropios) {
     return rows;
   }
 
-  const condicionPropios = incluirProgramadosPropios
+  const condicionPropios = incluirProgramadosPropios //ver los programados (jefe)
     ? 'a.departamento_id IN (?)'
     : '(a.departamento_id IN (?) AND a.fecha_publicacion <= NOW())';
 

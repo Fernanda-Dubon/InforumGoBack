@@ -1,10 +1,10 @@
-require('dotenv').config();
+require('dotenv').config(); //Librería que lee .env, siempre debe ir de primera
 
-const express = require('express');
-const path = require('path');
-const cors = require('cors');
+const express = require('express'); //Librería express que arma el servidor
+const path = require('path'); //Contruye las rutas de forma segura (Node)
+const cors = require('cors'); 
 
-// ==== Rutas ====
+// Rutas De Cada Modulo
 const authRoutes = require('./routes/auth.routes');
 const rolesRoutes = require('./routes/roles.routes');
 const permisosRoutes = require('./routes/permisos.routes');
@@ -25,7 +25,8 @@ const clientesRoutes = require('./routes/clientes.routes');
 const diasCompensatoriosRoutes = require('./routes/diasCompensatorios.routes');
 const sectoresRoutes = require('./routes/sectores.routes');
 const interaccionesRoutes = require('./routes/interacciones.routes');
-const seguimientosRoutes = require('./routes/seguimientos.routes');const plantillasRoutes = require('./routes/plantillas.routes');
+const seguimientosRoutes = require('./routes/seguimientos.routes');
+const plantillasRoutes = require('./routes/plantillas.routes');
 const enviosRoutes = require('./routes/envios.routes');
 const { iniciarSchedulerEnviosCorreo } = require('./utils/enviosCorreoScheduler');
 const configuracionComercialRoutes = require('./routes/configuracionComercial.routes');
@@ -33,16 +34,19 @@ const dashboardComercialRoutes = require('./routes/dashboardComercial.routes');
 const dashboardJefeRoutes = require('./routes/dashboardJefe.routes');
 const dashboardEmpleadoRoutes = require('./routes/dashboardEmpleado.routes');
 
+// Servidor
 const app = express();
-const PORT = process.env.PORT || 3000;
+const PORT = process.env.PORT || 3000; // 1. Puerto de Render o 2. Puerto local
 
-// ==== Middlewares globales ====
+//*************CORS************
+// Middlewares globales
 const ORIGENES_PERMITIDOS = [
   'https://inforumgo.web.app',
   'https://inforumgo.firebaseapp.com',
   'http://localhost:4200' // para seguir probando en desarrollo local
 ];
 
+//Si el origin no es de los listados se realiza un callback que no permite continuar
 app.use(cors({
   origin: (origin, callback) => {
     // Permite peticiones sin "origin" (como Postman o llamadas servidor a servidor)
@@ -59,8 +63,8 @@ app.get('/api/health', (req, res) => {
   res.json({ estado: 'ok', mensaje: 'API InforumGo funcionando' });
 });
 
-// ==== Autenticación ====
-app.use('/api/auth', authRoutes);
+//Cualquier petición que empiece con /api/auth, se envía a auth.routes.js  * c/u modulo
+app.use('/api/auth', authRoutes); 
 
 // ==== Roles y permisos ====
 app.use('/api/roles', rolesRoutes);
@@ -82,11 +86,10 @@ app.use('/api/incapacidades', incapacidadesRoutes);
 
 // ==== Mi Perfil ====
 app.use('/api/perfil', perfilRoutes);
-//app.use('/uploads/avatares', express.static(path.join(__dirname, 'uploads', 'avatares')));
 
 // ==== Vacaciones ====
 app.use('/api/vacaciones', vacacionesRoutes);
-iniciarSchedulerVacaciones();
+iniciarSchedulerVacaciones(); //inicia el scheduler cuando el servidor arranca
 
 // ==== Feriados ====
 app.use('/api/feriados', feriadosRoutes);
@@ -96,7 +99,7 @@ app.use('/api/calendario-ausencias', calendarioAusenciasRoutes);
 
 // ==== Anuncios ====
 app.use('/api/anuncios', anunciosRoutes);
-iniciarSchedulerAnuncios();
+iniciarSchedulerAnuncios(); //inicia el scheduler anuncios cuando el servidor arranca
 
 // ==== Clientes ====
 app.use('/api/clientes', clientesRoutes);
@@ -115,7 +118,7 @@ app.use('/api/configuracion-comercial', configuracionComercialRoutes);
 // ==== Plantillas de envío de correos a clientes ====
 app.use('/api/plantillas', plantillasRoutes);
 app.use('/api/envios', enviosRoutes);
-iniciarSchedulerEnviosCorreo();
+iniciarSchedulerEnviosCorreo(); //inicia el scheduler de correos cuando el servidor arranca
 
 // === Dashboards ===
 app.use('/api/dashboard-comercial', dashboardComercialRoutes);

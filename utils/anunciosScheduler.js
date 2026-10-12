@@ -1,17 +1,12 @@
-// Revisa cada 5 minutos si algún anuncio PROGRAMADO ya llegó a su fecha de
-// publicación y todavía no se notificó por correo, y lo notifica.
-// (Los anuncios publicados de inmediato ya se notifican al crearlos, en
-// routes/anuncios.routes.js — este scheduler solo cubre los programados.)
-
-const cron = require('node-cron');
+const cron = require('node-cron'); //librería node-cron (Ejecuta una función automáticamente cada cierto tiempo)
 const anuncioModel = require('../models/anuncio.model');
 const { enviarCorreo } = require('./mailer');
 
-async function revisarAnunciosProgramados() {
+async function revisarAnunciosProgramados() { //Función asíncrona
   const pendientes = await anuncioModel.listarPendientesDeNotificar();
 
-  for (const anuncio of pendientes) {
-    const correos = await anuncioModel.obtenerCorreosDestinatarios(anuncio.departamento_id);
+  for (const anuncio of pendientes) { //arreglo de correos pendientes 
+    const correos = await anuncioModel.obtenerCorreosDestinatarios(anuncio.departamento_id); 
 
     if (correos.length > 0) {
       await enviarCorreo(
@@ -23,20 +18,23 @@ async function revisarAnunciosProgramados() {
       );
     }
 
-    await anuncioModel.marcarNotificado(anuncio.id);
+    await anuncioModel.marcarNotificado(anuncio.id); //Evita duplicados, ya que marca como notificado un correo enviado
   }
 }
 
-function iniciarSchedulerAnuncios() {
-  cron.schedule('*/5 * * * *', async () => {
+function iniciarSchedulerAnuncios() { //Función que arma el reloj
+  cron.schedule('*/5 * * * *', async () => { //5min, hrs, dmd, es decir, corre cada 5min
     try {
       await revisarAnunciosProgramados();
-    } catch (err) {
+    } catch (err) { //imprime el log y permite que scheduler siga vivo para el proximo ciclo de 5min
       console.error('Error en el scheduler de anuncios:', err);
     }
   });
 
-  console.log('Scheduler de anuncios iniciado (revisa cada 5 minutos).');
+  console.log('Scheduler de anuncios iniciado (revisa cada 5 minutos).'); //Solo se muestra al iniciar el servidor
 }
 
-module.exports = { iniciarSchedulerAnuncios, revisarAnunciosProgramados };
+module.exports = { 
+  iniciarSchedulerAnuncios, 
+  revisarAnunciosProgramados 
+};

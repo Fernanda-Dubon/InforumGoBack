@@ -1,49 +1,44 @@
-// Notificaciones automáticas de vacaciones que no dependen de que alguien
-// haga clic en algo — corren solas, todos los días, a la hora configurada.
-//
-// 1) Aniversario cumplido: cuando un empleado cumple años de servicio, se le
-//    avisa a él y a su jefe/RRHH que ya tiene días nuevos disponibles.
-// 2) Recordatorio de regreso: cuando a un empleado que está de vacaciones le
-//    quedan pocos días para regresar, se avisa a él y a su jefe/RRHH la fecha
-//    exacta en la que debe reincorporarse.
-
-const cron = require('node-cron');
+const cron = require('node-cron'); 
 const vacacionModel = require('../models/vacaciones.model');
 const { enviarCorreo } = require('./mailer');
 const { aniversariosCompletos, diasPorAniversario, calcularSaldo, fechaUltimoAniversario } = require('./vacaciones.util');
 
 const DIAS_ANTES_DE_REGRESAR = 3; // avisa 3 días antes del regreso
 
+//Convierte la fecha de hoy de formato date a string de 10 caracteres
 function hoyISO() {
   return new Date().toISOString().substring(0, 10);
 }
-
+//Lista todos los empleados activos para aniversario
 async function revisarAniversarios() {
   const empleados = await vacacionModel.listarActivosParaAniversario();
-  const hoy = hoyISO();
+  const hoy = hoyISO(); //Guarda la fecha de hoy en hoy
 
+  //Arreglo para recorrer cada empleado y ver cuantos aniversarios completo tiene, de no haber, no tiene derecho
   for (const empleado of empleados) {
     const aniversarios = aniversariosCompletos(empleado.fecha_ingreso, new Date());
     if (aniversarios < 1) continue;
 
+    //Calcula si el día de hoy es la fecha del aniversario
     const ingreso = new Date(empleado.fecha_ingreso);
     const hoyDate = new Date();
     const esHoyElAniversario =
       hoyDate.getMonth() === ingreso.getMonth() && hoyDate.getDate() === ingreso.getDate();
 
     if (!esHoyElAniversario) continue;
-    if (empleado.ultimo_aviso_aniversario === hoy) continue;
+    if (empleado.ultimo_aviso_aniversario === hoy) continue; //Evita aviso duplicado
 
-    const diasGanados = empleado.dias_vacaciones_fijos != null ? empleado.dias_vacaciones_fijos : diasPorAniversario(aniversarios);
-    const ultimoAniv = fechaUltimoAniversario(empleado.fecha_ingreso).toISOString().substring(0, 10);
-    const diasTomados = await vacacionModel.diasTomadosPeriodoActual(empleado.id, ultimoAniv);
-    const saldo = calcularSaldo(empleado.fecha_ingreso, diasTomados, empleado.dias_vacaciones_fijos);
+    const diasGanados = empleado.dias_vacaciones_fijos != null ? empleado.dias_vacaciones_fijos : diasPorAniversario(aniversarios); //Cuantos días ganó
+    const ultimoAniv = fechaUltimoAniversario(empleado.fecha_ingreso).toISOString().substring(0, 10); //Obtiene la fecha de inicio del periodo vigente
+    const diasTomados = await vacacionModel.diasTomadosPeriodoActual(empleado.id, ultimoAniv); //Cuando días se ha tomado desde esa fecha
+    const saldo = calcularSaldo(empleado.fecha_ingreso, diasTomados, empleado.dias_vacaciones_fijos); 
 
-    const correoEmpleado = await vacacionModel.obtenerCorreoUsuarioDelEmpleado(empleado.id);
+    const correoEmpleado = await vacacionModel.obtenerCorreoUsuarioDelEmpleado(empleado.id); 
     const correoJefe = await vacacionModel.obtenerCorreoJefeDeEmpleado(empleado.id);
     const correosRRHH = await vacacionModel.obtenerCorreosRRHH();
-    const destinatarios = [...new Set([correoEmpleado, correoJefe, ...correosRRHH].filter(Boolean))];
+    const destinatarios = [...new Set([correoEmpleado, correoJefe, ...correosRRHH].filter(Boolean))]; //new set elimina correos duplicados
 
+    //Envía correo solo si tiene un destinatario cada aniversario
     if (destinatarios.length > 0) {
       await enviarCorreo(
         destinatarios,
@@ -55,10 +50,11 @@ async function revisarAniversarios() {
       );
     }
 
-    await vacacionModel.marcarAvisoAniversario(empleado.id, hoy);
+    await vacacionModel.marcarAvisoAniversario(empleado.id, hoy); //Guarda en la base de datos que a este empleado ya se le avisó
   }
 }
 
+//Correo para informar que debe regresar a laborar
 async function revisarRegresosProximos() {
   const proximos = await vacacionModel.listarProximasARegresar(DIAS_ANTES_DE_REGRESAR);
 
@@ -66,8 +62,9 @@ async function revisarRegresosProximos() {
     const correoEmpleado = await vacacionModel.obtenerCorreoUsuarioDelEmpleado(solicitud.empleado_id);
     const correoJefe = await vacacionModel.obtenerCorreoJefeDeEmpleado(solicitud.empleado_id);
     const correosRRHH = await vacacionModel.obtenerCorreosRRHH();
-    const destinatarios = [...new Set([correoEmpleado, correoJefe, ...correosRRHH].filter(Boolean))];
+    const destinatarios = [...new Set([correoEmpleado, correoJefe, ...correosRRHH].filter(Boolean))]; // set evita correos duplicados
 
+    //Manda el recordatorio
     if (destinatarios.length > 0) {
       await enviarCorreo(
         destinatarios,
@@ -77,7 +74,7 @@ async function revisarRegresosProximos() {
       );
     }
 
-    await vacacionModel.marcarNotificadoRegreso(solicitud.id);
+    await vacacionModel.marcarNotificadoRegreso(solicitud.id); //marca como notificado
   }
 }
 
@@ -95,4 +92,8 @@ function iniciarSchedulerVacaciones() {
   console.log('Scheduler de vacaciones iniciado (corre todos los días a las 7:00 AM).');
 }
 
-module.exports = { iniciarSchedulerVacaciones, revisarAniversarios, revisarRegresosProximos };
+module.exports = { 
+  iniciarSchedulerVacaciones, 
+  revisarAniversarios, 
+  revisarRegresosProximos 
+};

@@ -1,15 +1,13 @@
 const pool = require('../db');
 
-// Combina las 4 fuentes de ausencia en una sola consulta.
-// departamentoIds = null -> sin filtro (Admin/RRHH viendo "Toda la organización")
-// departamentoIds = [ids...] -> filtra a esos departamentos
+// Combina las 4 fuentes de ausencia en una sola consulta, sino se le comparte un id depto, muestra todo.
 async function listarEnRango(fechaInicio, fechaFin, departamentoIds = null) {
   let filtroDepto = '';
-  const params = [fechaFin, fechaInicio, fechaFin, fechaInicio, fechaFin, fechaInicio, fechaFin, fechaInicio];
+  const params = [fechaFin, fechaInicio, fechaFin, fechaInicio, fechaFin, fechaInicio, fechaFin, fechaInicio]; //array con los valores que irán en los ? 
 
   if (departamentoIds && departamentoIds.length > 0) {
-    filtroDepto = 'WHERE departamento_id IN (?)';
-    params.push(departamentoIds);
+    filtroDepto = 'WHERE departamento_id IN (?)'; //Ya no está vacío, tiene un query sql que indica "el departamento está dentro de esta lista"
+    params.push(departamentoIds); //agrega un elemento al final del array
   }
 
   const [rows] = await pool.query(
