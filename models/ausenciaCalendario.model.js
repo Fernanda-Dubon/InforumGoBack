@@ -11,7 +11,8 @@ async function listarEnRango(fechaInicio, fechaFin, departamentoIds = null) {
   }
 
   const [rows] = await pool.query(
-    `SELECT * FROM (
+    //Una consulta que contiene subconsultas, se define por el parentensis
+    `SELECT * FROM ( 
         SELECT s.empleado_id, e.nombre_completo, e.departamento_id, d.nombre AS departamento_nombre,
                s.fecha_inicio, s.fecha_fin, 'Permiso' AS tipo, s.id AS origen_id
         FROM solicitudes_permiso s
@@ -45,15 +46,15 @@ async function listarEnRango(fechaInicio, fechaFin, departamentoIds = null) {
         JOIN empleados e ON e.id = a.empleado_id
         JOIN departamentos d ON d.id = e.departamento_id
         WHERE a.fecha_inicio <= ? AND a.fecha_fin >= ?
-     ) AS ausencias
+     ) AS ausencias 
      ${filtroDepto}
-     ORDER BY fecha_inicio ASC`,
+     ORDER BY fecha_inicio ASC`, //De la más antigua a la más reciente
     params
   );
   return rows;
 }
 
-async function crearInjustificada(datos) {
+async function crearInjustificada(datos) { //objeto datos: información de la ausencia
   const [result] = await pool.query(
     `INSERT INTO ausencias_injustificadas (empleado_id, fecha_inicio, fecha_fin, nota, creado_por_usuario_id)
      VALUES (?, ?, ?, ?, ?)`,
@@ -62,8 +63,6 @@ async function crearInjustificada(datos) {
   return result.insertId;
 }
 
-// Empleados activos cuyo cumpleaños cae en el MISMO MES que fechaReferencia
-// (sin importar el año de nacimiento), opcionalmente filtrado por departamento.
 async function listarCumpleanosEnRango(fechaReferencia, departamentoIds = null) {
   let filtroDepto = '';
   const params = [fechaReferencia];
@@ -85,4 +84,8 @@ async function listarCumpleanosEnRango(fechaReferencia, departamentoIds = null) 
   return rows;
 }
 
-module.exports = { listarEnRango, crearInjustificada, listarCumpleanosEnRango };
+module.exports = { 
+  listarEnRango, 
+  crearInjustificada, 
+  listarCumpleanosEnRango 
+};

@@ -9,6 +9,7 @@ async function ausentesHoy(departamentoIds) {
   const clausula = filtrar ? 'AND e.departamento_id IN (?)' : '';
   const params = filtrar ? [departamentoIds, departamentoIds, departamentoIds] : [];
 
+  //Lista de quién está ausente hoy, el tipo de ausencia y hasta cuándo.
   const [rows] = await pool.query(
     `SELECT e.nombre_completo, 'Permiso' AS tipo, p.fecha_fin AS hasta
      FROM solicitudes_permiso p JOIN empleados e ON e.id = p.empleado_id
@@ -37,6 +38,7 @@ async function totalPendientes(departamentoIds) {
   const clausula = filtrar ? 'AND e.departamento_id IN (?)' : '';
   const params = filtrar ? [departamentoIds, departamentoIds, departamentoIds] : [];
 
+  //Solicitudes pendientes por aprobar
   const [rows] = await pool.query(
     `SELECT
       (SELECT COUNT(*) FROM solicitudes_permiso p JOIN empleados e ON e.id = p.empleado_id WHERE p.estado = 'Pendiente' ${clausula}) AS permisos,
@@ -48,6 +50,7 @@ async function totalPendientes(departamentoIds) {
   return Number(r.permisos) + Number(r.incapacidades) + Number(r.vacaciones);
 }
 
+//Agrupar incapacidades x tipo
 async function incapacidadesPorTipo(departamentoIds) {
   const filtrar = !!(departamentoIds && departamentoIds.length > 0);
   const clausula = filtrar ? 'AND e.departamento_id IN (?)' : '';
@@ -64,6 +67,7 @@ async function incapacidadesPorTipo(departamentoIds) {
   return rows;
 }
 
+//¿Quién regresa?
 async function proximosRegresos(departamentoIds) {
   const filtrar = !!(departamentoIds && departamentoIds.length > 0);
   const clausula = filtrar ? 'AND e.departamento_id IN (?)' : '';
@@ -80,6 +84,7 @@ async function proximosRegresos(departamentoIds) {
   );
   return rows;
 }
+
 
 async function permisosPorMes(departamentoIds) {
   const filtrar = !!(departamentoIds && departamentoIds.length > 0);

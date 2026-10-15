@@ -12,6 +12,9 @@ async function crear(datos) {
 
 async function listarTodos() {
   const [rows] = await pool.query(
+    //Se realiza JOIN 2 veces a la misma tabla porque son 2 columnas con personas diferentes:
+    // 1. Quién registró que el empleado trabajó el feriado
+    // 2. Quién canjeó ese día por un descanso
     `SELECT dc.*, e.nombre_completo, e.departamento_id, d.nombre AS departamento_nombre,
             ur.nombre AS registrado_por_nombre, uc.nombre AS canjeado_por_nombre
      FROM dias_compensatorios dc
@@ -25,7 +28,9 @@ async function listarTodos() {
 }
 
 async function listarPorDepartamentos(departamentoIds) {
-  if (!departamentoIds || departamentoIds.length === 0) return [];
+  //sin departamento = sin resultados
+  //Si no lidera ninguno departamento, no tiene días compensatorios de equipo que ver
+  if (!departamentoIds || departamentoIds.length === 0) return []; //Sin esto daría error
   const [rows] = await pool.query(
     `SELECT dc.*, e.nombre_completo, e.departamento_id, d.nombre AS departamento_nombre,
             ur.nombre AS registrado_por_nombre, uc.nombre AS canjeado_por_nombre
@@ -75,7 +80,7 @@ async function existeRegistro(empleadoId, fechaFeriadoTrabajado) {
     `SELECT id FROM dias_compensatorios WHERE empleado_id = ? AND fecha_feriado_trabajado = ? LIMIT 1`,
     [empleadoId, fechaFeriadoTrabajado]
   );
-  return rows.length > 0;
+  return rows.length > 0; //T o F ¿ya existe un registro para este empleado en ese feriado?”
 }
 
 // Cuántos créditos tiene disponibles un empleado ahora mismo (sin usar).

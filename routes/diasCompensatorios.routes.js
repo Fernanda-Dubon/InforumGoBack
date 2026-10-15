@@ -5,6 +5,7 @@ const diaCompensatorioModel = require('../models/diaCompensatorio.model');
 const departamentoModel = require('../models/departamento.model');
 const empleadoModel = require('../models/empleado.model');
 const feriadoModel = require('../models/feriado.model');
+const { fechaEsHoyOFutura } = require('../utils/validarFechas');
 
 const router = express.Router();
 
@@ -95,10 +96,15 @@ router.post('/', verificarToken, requierePermiso('compensatorios.crear'), async 
 router.put('/:id/canjear', verificarToken, requierePermiso('compensatorios.canjear'), async (req, res) => {
   try {
     const { fechaUso } = req.body;
-    if (!fechaUso) return res.status(400).json({ mensaje: 'Debes indicar la fecha en que se usará el día' });
+    if (!fechaUso) 
+      return res.status(400).json({ mensaje: 'Debes indicar la fecha en que se usará el día' });
+
+    if (!fechaEsHoyOFutura(fechaUso))
+      return res.status(400).json({ mensaje: 'La fecha de canje no puede ser menor a hoy'});
 
     const registro = await diaCompensatorioModel.buscarPorId(req.params.id);
-    if (!registro) return res.status(404).json({ mensaje: 'Registro no encontrado' });
+    if (!registro) 
+      return res.status(404).json({ mensaje: 'Registro no encontrado' });
 
     if (registro.estado !== 'Disponible') {
       return res.status(409).json({ mensaje: 'Este día compensatorio ya fue usado' });

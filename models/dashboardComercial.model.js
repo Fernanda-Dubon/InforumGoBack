@@ -4,14 +4,15 @@ const pool = require('../db');
 
 async function totalEmpresasContactadas() {
   const [rows] = await pool.query(
-    'SELECT COUNT(DISTINCT cliente_id) AS total FROM interacciones_cliente'
+    'SELECT COUNT(DISTINCT cliente_id) AS total FROM interacciones_cliente' //cuenta las filas distintas
   );
   return rows[0].total;
 }
 
 async function totalLlamadasRealizadas() {
   const [rows] = await pool.query(
-    "SELECT COUNT(*) AS total FROM interacciones_cliente WHERE tipo = 'Llamada'"
+    //cuenta todas las filas que cumplan el WHERE, sin quitar repetidos.
+    "SELECT COUNT(*) AS total FROM interacciones_cliente WHERE tipo = 'Llamada'" 
   );
   return rows[0].total;
 }
@@ -25,6 +26,7 @@ async function totalReunionesAgendadas() {
 
 async function totalClientesInteresados() {
   const [rows] = await pool.query(
+     //cuenta todas las filas que cumplan el WHERE, sin quitar repetidos, que esten activos e interesados.
     "SELECT COUNT(*) AS total FROM clientes WHERE activo = 1 AND estado = 'Interesado'"
   );
   return rows[0].total;
@@ -44,6 +46,7 @@ async function clientesContactadosPorMes() {
   return rows;
 }
 
+//Clientes activos por estado
 async function clientesPorEstado() {
   const [rows] = await pool.query(
     `SELECT estado, COUNT(*) AS total
@@ -54,6 +57,7 @@ async function clientesPorEstado() {
   return rows;
 }
 
+//Clientes activos por sector
 async function clientesPorSector() {
   const [rows] = await pool.query(
     `SELECT COALESCE(s.nombre, 'Sin sector') AS sector, COUNT(c.id) AS total
@@ -85,7 +89,7 @@ async function obtenerResumenCompleto() {
     clientesPorSector()
   ]);
 
-  return {
+  return { //objeto organizado en dos grupos, para que el frontend lo reciba con una sola petición
     tarjetas: { empresasContactadas, llamadasRealizadas, reunionesAgendadas, clientesInteresados },
     graficos: { porMes, porEstado, porSector }
   };

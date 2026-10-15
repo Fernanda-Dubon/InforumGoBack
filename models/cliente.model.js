@@ -58,7 +58,7 @@ async function actualizarEstado(id, activo) {
   await pool.query('UPDATE clientes SET activo = ? WHERE id = ?', [activo, id]);
 }
 
-async function actualizarEstadoComercial(id, estado) {
+async function actualizarEstadoComercial(id, estado) { //Nuevo → Contactado → Interesado → Reunión Agendada → Seguimiento Pendiente → No Interesado
   await pool.query('UPDATE clientes SET estado = ? WHERE id = ?', [estado, id]);
 }
 

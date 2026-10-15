@@ -2,11 +2,12 @@ const pool = require('../db');
 const vacacionModel = require('./vacaciones.model');
 const empleadoModel = require('./empleado.model');
 
+//Extrae el saldo de días disponibles de vacaciones
 async function saldoVacaciones(empleadoId) {
-  const empleado = await empleadoModel.buscarPorId(empleadoId);
+  const empleado = await empleadoModel.buscarPorId(empleadoId); //trae el empleado con fecha ingreso y días fijos
   if (!empleado) return null;
 
-  const saldo = await vacacionModel.obtenerSaldoEmpleado(
+  const saldo = await vacacionModel.obtenerSaldoEmpleado( //Calculo de días
     empleado.id,
     empleado.fecha_ingreso,
     empleado.dias_vacaciones_fijos
@@ -14,20 +15,23 @@ async function saldoVacaciones(empleadoId) {
   return saldo.diasDisponibles;
 }
 
+//Mis solicitudes pendientes
 async function totalMisPendientes(empleadoId) {
   const [rows] = await pool.query(
     `SELECT
       (SELECT COUNT(*) FROM solicitudes_permiso WHERE empleado_id = ? AND estado = 'Pendiente') AS permisos,
       (SELECT COUNT(*) FROM incapacidades WHERE empleado_id = ? AND estado = 'Pendiente') AS incapacidades,
       (SELECT COUNT(*) FROM solicitudes_vacaciones WHERE empleado_id = ? AND estado = 'Pendiente') AS vacaciones`,
-    [empleadoId, empleadoId, empleadoId]
+    [empleadoId, empleadoId, empleadoId] // una por cada consulta
   );
-  const r = rows[0];
-  return Number(r.permisos) + Number(r.incapacidades) + Number(r.vacaciones);
+  const r = rows[0]; //una fila
+  return Number(r.permisos) + Number(r.incapacidades) + Number(r.vacaciones); //number convierte el valor a numero
 }
 
+//Ultimos 5 anuncios
 async function ultimosAnuncios(departamentoId) {
   const [rows] = await pool.query(
+    //Anuncios generales o solo de su departamento -> departamento
     `SELECT titulo, contenido, fecha_publicacion
      FROM anuncios
      WHERE fecha_publicacion <= NOW() AND (departamento_id IS NULL OR departamento_id = ?)
@@ -39,18 +43,19 @@ async function ultimosAnuncios(departamentoId) {
 }
 
 async function cumpleanosDeLaSemana() {
-  // Se calculan los próximos 7 días (incluyendo hoy) como "MM-DD" en JS, para
-  // evitar problemas de aritmética de fechas al cruzar de diciembre a enero.
-  const dias = [];
-  const cursor = new Date();
-  for (let i = 0; i < 7; i++) {
-    const mm = String(cursor.getMonth() + 1).padStart(2, '0');
+  const dias = []; //lista vacía
+  const cursor = new Date(); //Fecha de hoy, se moverá d x d
+  for (let i = 0; i < 7; i++) { // se repite hoy + 6 días
+    const mm = String(cursor.getMonth() + 1).padStart(2, '0'); 
     const dd = String(cursor.getDate()).padStart(2, '0');
+    //Guarda el texto 'MM-DD' y avanza el cursor un día. 12-31, 01-01
     dias.push(`${mm}-${dd}`);
     cursor.setDate(cursor.getDate() + 1);
   }
 
   const [rows] = await pool.query(
+    //Si el empleado está activo, se convierte la fecha en texto y se guarda en el array días
+    //Esto para identificar si cumple años esta semana
     `SELECT nombre_completo, fecha_nacimiento
      FROM empleados
      WHERE activo = 1 AND DATE_FORMAT(fecha_nacimiento, '%m-%d') IN (?)`,
@@ -59,11 +64,12 @@ async function cumpleanosDeLaSemana() {
   return rows;
 }
 
+//cuántos días faltan entre hoy y ese feriado
 async function proximoFeriado() {
   const [rows] = await pool.query(
     `SELECT nombre, fecha, DATEDIFF(fecha, CURDATE()) AS dias_faltan
      FROM feriados
-     WHERE fecha >= CURDATE()
+     WHERE fecha >= CURDATE() 
      ORDER BY fecha ASC
      LIMIT 1`
   );
