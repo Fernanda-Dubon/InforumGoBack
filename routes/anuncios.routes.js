@@ -121,6 +121,16 @@ async function puedeVerAnuncio(req, anuncio) {
   return !!empleado && destinos.includes(empleado.departamento_id) && publicado;
 }
 
+// Empleados de los departamentos destino sin usuario. Es solo informativo: si falla, no debe impedir guardar el anuncio.
+async function empleadosSinUsuarioSeguro(departamentoIds) {
+  try {
+    return await anuncioModel.empleadosSinUsuario(departamentoIds);
+  } catch (err) {
+    console.error(err);
+    return [];
+  }
+}
+
 async function notificarPublicacion(anuncio) {
   const correos = await anuncioModel.obtenerCorreosDestinatarios(anuncio.departamento_ids);
   if (correos.length === 0) return;
@@ -237,7 +247,8 @@ router.post('/', verificarToken, requierePermiso('anuncios.crear'), subirArchivo
       await notificarPublicacion(anuncio);
     }
 
-    res.status(201).json({ id, mensaje: esInmediato ? 'Anuncio publicado correctamente' : 'Anuncio programado correctamente' });
+    const sinUsuario = await empleadosSinUsuarioSeguro(departamentoIds);
+    res.status(201).json({ id, sinUsuario, mensaje: esInmediato ? 'Anuncio publicado correctamente' : 'Anuncio programado correctamente' });
   } catch (err) {
     console.error(err);
     res.status(500).json({ mensaje: 'Error al crear el anuncio' });
@@ -302,7 +313,8 @@ router.put('/:id', verificarToken, requierePermiso('anuncios.editar'), subirArch
       await borrarDeCloudinary(archivo.archivo_ruta, archivo.archivo_mime);
     }
 
-    res.json({ mensaje: 'Anuncio actualizado correctamente' });
+    const sinUsuario = await empleadosSinUsuarioSeguro(departamentoIds);
+    res.json({ sinUsuario, mensaje: 'Anuncio actualizado correctamente' });
   } catch (err) {
     console.error(err);
     res.status(500).json({ mensaje: 'Error al actualizar el anuncio' });

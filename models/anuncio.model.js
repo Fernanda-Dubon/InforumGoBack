@@ -176,6 +176,7 @@ async function listarPendientesDeNotificar() {
 
 // Correos de los destinatarios de un anuncio: todos los usuarios activos si es
 // para "Todos" (sin departamentos), o solo los de los departamentos indicados (sin repetir).
+// Solo reciben el aviso quienes tienen usuario, porque el anuncio se ve dentro de la plataforma.
 async function obtenerCorreosDestinatarios(departamentoIds) {
   if (!departamentoIds || departamentoIds.length === 0) {
     const [rows] = await pool.query(
@@ -194,7 +195,26 @@ async function obtenerCorreosDestinatarios(departamentoIds) {
   return rows.map(r => r.email);
 }
 
+// Empleados activos de los departamentos indicados (o de toda la empresa si es "Todos") que NO tienen
+// un usuario activo con correo: no podrán ver el anuncio ni recibirán el aviso por correo.
+async function empleadosSinUsuario(departamentoIds) {
+  const filtroDepartamento = departamentoIds && departamentoIds.length > 0 ? 'AND e.departamento_id IN (?)' : '';
+  const [rows] = await pool.query(
+    `SELECT e.nombre_completo
+     FROM empleados e
+     WHERE e.activo = 1 ${filtroDepartamento}
+       AND NOT EXISTS (
+         SELECT 1 FROM usuarios u
+         WHERE u.empleado_id = e.id AND u.activo = 1 AND u.email IS NOT NULL AND u.email <> ''
+       )
+     ORDER BY e.nombre_completo`,
+    filtroDepartamento ? [departamentoIds] : []
+  );
+  return rows.map(r => r.nombre_completo);
+}
+
 module.exports = {
+  empleadosSinUsuario,
   crear,
   listarTodos,
   listarVisiblesPara,
