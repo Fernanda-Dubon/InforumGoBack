@@ -1,5 +1,6 @@
 const pool = require('../db');
 
+//Trae todos los feriados
 async function listarTodos() {
   const [rows] = await pool.query('SELECT * FROM feriados ORDER BY fecha ASC');
   return rows;
@@ -25,4 +26,9 @@ async function eliminar(id) {
   return result.affectedRows > 0;
 }
 
-module.exports = { listarTodos, listarFechasEnRango, crear, eliminar };
+module.exports = { 
+  listarTodos, 
+  listarFechasEnRango, 
+  crear, 
+  eliminar 
+};

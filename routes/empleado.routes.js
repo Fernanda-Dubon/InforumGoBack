@@ -24,16 +24,22 @@ function validarCamposObligatorios(body) {
 
 const REGEX_CORREO = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-// Solo números (permitiendo espacios/guiones de formato), con un mínimo de dígitos reales.
+// Formatos estandarizados:
+//   Teléfono:  +504 9999-8888   (opcional)
+//   Identidad: 1111-2222-33333
+const REGEX_TELEFONO = /^\+504 \d{4}-\d{4}$/;
+const REGEX_IDENTIDAD = /^\d{4}-\d{4}-\d{5}$/;
+
+const MSG_TELEFONO = 'El teléfono debe tener el formato +504 9999-8888';
+const MSG_IDENTIDAD = 'La identidad debe tener el formato 1111-2222-33333';
+
 function esTelefonoValido(valor) {
   if (!valor) return true; // el teléfono es opcional
-  const soloDigitos = valor.replace(/\D/g, '');
-  return /^[0-9\s-]+$/.test(valor) && soloDigitos.length >= 8;
+  return REGEX_TELEFONO.test(valor);
 }
 
 function esIdentidadValida(valor) {
-  const soloDigitos = valor.replace(/\D/g, '');
-  return /^[0-9\s-]+$/.test(valor) && soloDigitos.length >= 13;
+  return REGEX_IDENTIDAD.test(valor || '');
 }
 
 function esCorreoValido(valor) {
@@ -128,6 +134,14 @@ router.get('/plantilla-importacion', verificarToken, requierePermiso('empleados.
     });
     ws.views = [{ state: 'frozen', ySplit: 1 }];
 
+    // Identidad y Teléfono como texto, para que Excel no convierta ni altere lo que se escribe
+    ws.getColumn('identidad').numFmt = '@';
+    ws.getColumn('telefono').numFmt = '@';
+
+    // Notas con el formato requerido (se ven al pasar el cursor sobre el encabezado)
+    ws.getCell('B1').note = 'Formato: 1111-2222-33333\n(4, 4 y 5 dígitos separados por guiones)';
+    ws.getCell('D1').note = 'Formato: +504 9999-8888\n(opcional; con +504, un espacio y un guion)';
+
     for (let fila = 2; fila <= 200; fila++) {
       ws.getCell(`F${fila}`).dataValidation = {
         type: 'list', allowBlank: true, formulae: ['"Masculino,Femenino"']
@@ -172,10 +186,10 @@ router.post('/', verificarToken, requierePermiso('empleados.crear'), async (req,
     }
 
     if (!esIdentidadValida(req.body.identidad)) {
-      return res.status(400).json({ mensaje: 'La identidad debe contener solo números, con al menos 13 dígitos' });
+      return res.status(400).json({ mensaje: MSG_IDENTIDAD });
     }
     if (!esTelefonoValido(req.body.telefono)) {
-      return res.status(400).json({ mensaje: 'El teléfono debe contener solo números, con al menos 8 dígitos' });
+      return res.status(400).json({ mensaje: MSG_TELEFONO });
     }
     if (!esCorreoValido(req.body.correo)) {
       return res.status(400).json({ mensaje: 'El correo electrónico no es válido' });
@@ -249,13 +263,13 @@ router.post('/importar', verificarToken, requierePermiso('empleados.crear'), (re
           }
 
           if (!esIdentidadValida(identidad)) {
-            errores.push({ fila: numeroFila, mensaje: 'La identidad debe contener solo números, con al menos 13 dígitos' });
+            errores.push({ fila: numeroFila, mensaje: MSG_IDENTIDAD });
             continue;
           }
 
           const telefonoFila = String(fila['Teléfono'] || '').trim();
           if (!esTelefonoValido(telefonoFila)) {
-            errores.push({ fila: numeroFila, mensaje: 'El teléfono debe contener solo números, con al menos 8 dígitos' });
+            errores.push({ fila: numeroFila, mensaje: MSG_TELEFONO });
             continue;
           }
 
@@ -339,10 +353,10 @@ router.put('/:id', verificarToken, requierePermiso('empleados.editar'), async (r
     }
 
     if (!esIdentidadValida(req.body.identidad)) {
-      return res.status(400).json({ mensaje: 'La identidad debe contener solo números, con al menos 13 dígitos' });
+      return res.status(400).json({ mensaje: MSG_IDENTIDAD });
     }
     if (!esTelefonoValido(req.body.telefono)) {
-      return res.status(400).json({ mensaje: 'El teléfono debe contener solo números, con al menos 8 dígitos' });
+      return res.status(400).json({ mensaje: MSG_TELEFONO });
     }
     if (!esCorreoValido(req.body.correo)) {
       return res.status(400).json({ mensaje: 'El correo electrónico no es válido' });

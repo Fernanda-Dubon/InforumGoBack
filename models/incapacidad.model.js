@@ -120,6 +120,8 @@ async function actualizar(id, datos) {
       ]
     );
   } else {
+    //Este solo hace UPDATE en los datos y no en el archivo - es un seguro por si el router falla
+    //Evita reemplazar con un archivo vacío
     await pool.query(
       `UPDATE incapacidades
        SET tipo_incapacidad = ?, numero_incapacidad = ?, fecha_inicio = ?, fecha_fin = ?, diagnostico = ?

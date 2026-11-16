@@ -97,6 +97,7 @@ async function eliminar(id) {
   await pool.query('DELETE FROM empleados WHERE id = ?', [id]);
 }
 
+//Lista desplegable de empleados disponibles para usuario
 async function listarDisponibles(usuarioIdActual) {
   const [rows] = await pool.query(
     `SELECT e.id, e.nombre_completo, e.codigo
