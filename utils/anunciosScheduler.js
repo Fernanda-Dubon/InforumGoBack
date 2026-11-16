@@ -14,6 +14,7 @@ async function revisarAnunciosProgramados() { //Función asíncrona
         `📢 ${anuncio.titulo}`,
         `<p><strong>${anuncio.titulo}</strong></p>
          <p>${anuncio.contenido.replace(/\n/g, '<br>')}</p>
+         ${anuncio.total_archivos > 0 ? `<p>📎 Este anuncio incluye ${anuncio.total_archivos} archivo(s) adjunto(s). Ingresa a InforumGo para verlos.</p>` : ''}
          <p style="color:#888; font-size:12px;">Ingresa a InforumGo para ver el anuncio completo.</p>`
       );
     }

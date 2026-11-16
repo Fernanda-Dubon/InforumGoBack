@@ -5,6 +5,8 @@ const anuncioModel = require('../models/anuncio.model');
 const departamentoModel = require('../models/departamento.model');
 const { obtenerEmpleadoDeUsuario } = require('../models/usuario.model');
 const { enviarCorreo } = require('../utils/mailer');
+const { v2: cloudinary } = require('cloudinary');
+const { uploadAnuncio, MAX_ARCHIVOS, tipoRecurso, mensajeErrorSubida } = require('../middleware/uploadAnuncio');
 
 const router = express.Router();
 
@@ -23,6 +25,64 @@ async function departamentosLideradosPor(usuarioId) {
   return departamentos.map(d => d.id);
 }
 
+// ---------- Archivos adjuntos ----------
+
+// Borra un archivo de Cloudinary (ignora errores: no debe impedir la operación principal)
+async function borrarDeCloudinary(ruta, mime) {
+  if (!ruta) return;
+  await cloudinary.uploader.destroy(ruta, { resource_type: tipoRecurso(mime), type: 'authenticated' }).catch(() => {});
+}
+
+async function borrarSubidos(archivos) {
+  for (const f of archivos || []) await borrarDeCloudinary(f.filename, f.mimetype);
+}
+
+function urlFirmada(ruta, mime) {
+  return cloudinary.url(ruta, {
+    resource_type: tipoRecurso(mime),
+    type: 'authenticated',
+    sign_url: true,
+    secure: true
+  });
+}
+
+// Multer entrega los nombres en latin1; se restauran los acentos y la ñ.
+function nombreOriginal(nombre) {
+  const decodificado = Buffer.from(nombre, 'latin1').toString('utf8');
+  return decodificado.includes('�') ? nombre : decodificado;
+}
+
+function aArchivosParaGuardar(files) {
+  return (files || []).map(f => ({
+    nombre: nombreOriginal(f.originalname).slice(0, 255),
+    ruta: f.filename,
+    mime: f.mimetype
+  }));
+}
+
+// Sube los archivos (campo "archivos", máx. 5) antes de leer el resto del formulario.
+function subirArchivos(req, res, siguiente) {
+  uploadAnuncio.array('archivos', MAX_ARCHIVOS)(req, res, (err) => {
+    if (err) return res.status(400).json({ mensaje: mensajeErrorSubida(err) });
+    siguiente();
+  });
+}
+
+// Mismas reglas que el listado: quien ve toda la empresa ve todo; el resto ve los
+// generales ya publicados y los de sus departamentos (los programados solo si es jefe de ellos).
+async function puedeVerAnuncio(req, anuncio) {
+  if (veTodaLaEmpresa(req)) return true;
+
+  const publicado = new Date(anuncio.fecha_publicacion) <= new Date();
+  if (!anuncio.departamento_id) return publicado;
+
+  const idsLiderados = await departamentosLideradosPor(req.usuario.id);
+  if (idsLiderados.includes(anuncio.departamento_id)) return true;
+
+  const empleado = await obtenerEmpleadoDeUsuario(req.usuario.id);
+  return !!empleado && empleado.departamento_id === anuncio.departamento_id && publicado;
+}
+
 async function notificarPublicacion(anuncio) {
   const correos = await anuncioModel.obtenerCorreosDestinatarios(anuncio.departamento_id);
   if (correos.length === 0) return;
@@ -32,6 +92,7 @@ async function notificarPublicacion(anuncio) {
     `📢 ${anuncio.titulo}`,
     `<p><strong>${anuncio.titulo}</strong></p>
      <p>${anuncio.contenido.replace(/\n/g, '<br>')}</p>
+     ${anuncio.total_archivos > 0 ? `<p>📎 Este anuncio incluye ${anuncio.total_archivos} archivo(s) adjunto(s). Ingresa a InforumGo para verlos.</p>` : ''}
      <p style="color:#888; font-size:12px;">Ingresa a InforumGo para ver el anuncio completo.</p>`
   );
 }
@@ -61,23 +122,52 @@ router.get('/:id', verificarToken, requierePermiso('anuncios.ver'), async (req, 
   try {
     const anuncio = await anuncioModel.buscarPorId(req.params.id);
     if (!anuncio) return res.status(404).json({ mensaje: 'Anuncio no encontrado' });
-    res.json(anuncio);
+
+    const archivos = await anuncioModel.listarArchivos(anuncio.id);
+    // La ruta interna en Cloudinary no se expone; se descarga por /:id/archivos/:archivoId
+    res.json({
+      ...anuncio,
+      archivos: archivos.map(a => ({ id: a.id, nombre: a.archivo_nombre, mime: a.archivo_mime }))
+    });
   } catch (err) {
     console.error(err);
     res.status(500).json({ mensaje: 'Error al obtener el anuncio' });
   }
 });
 
-// POST /api/anuncios -> crear (y programar, si fechaPublicacion es futura)
-router.post('/', verificarToken, requierePermiso('anuncios.crear'), async (req, res) => {
+// GET /api/anuncios/:id/archivos/:archivoId -> redirige a una URL firmada del archivo
+router.get('/:id/archivos/:archivoId', verificarToken, requierePermiso('anuncios.ver'), async (req, res) => {
+  try {
+    const anuncio = await anuncioModel.buscarPorId(req.params.id);
+    if (!anuncio) return res.status(404).json({ mensaje: 'Anuncio no encontrado' });
+
+    if (!(await puedeVerAnuncio(req, anuncio))) {
+      return res.status(403).json({ mensaje: 'No tienes permiso para ver este archivo' });
+    }
+
+    const archivo = await anuncioModel.buscarArchivo(anuncio.id, req.params.archivoId);
+    if (!archivo) return res.status(404).json({ mensaje: 'Archivo no encontrado' });
+
+    res.redirect(urlFirmada(archivo.archivo_ruta, archivo.archivo_mime));
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ mensaje: 'Error al obtener el archivo' });
+  }
+});
+
+// POST /api/anuncios -> crear (y programar, si fechaPublicacion es futura). Recibe multipart con hasta 5 archivos en "archivos".
+router.post('/', verificarToken, requierePermiso('anuncios.crear'), subirArchivos, async (req, res) => {
+  const subidos = req.files || [];
   try {
     let { titulo, contenido, departamentoId, fechaPublicacion } = req.body;
 
     if (!titulo || !titulo.trim() || !contenido || !contenido.trim()) {
+      await borrarSubidos(subidos);
       return res.status(400).json({ mensaje: 'El título y el contenido son obligatorios' });
     }
 
     if (departamentoId && !(await departamentoModel.buscarPorId(departamentoId))) {
+      await borrarSubidos(subidos);
       return res.status(404).json({ mensaje: 'El departamento seleccionado no existe' });
     }
 
@@ -85,6 +175,7 @@ router.post('/', verificarToken, requierePermiso('anuncios.crear'), async (req, 
     if (!veTodaLaEmpresa(req)) {
       const idsLiderados = await departamentosLideradosPor(req.usuario.id);
       if (idsLiderados.length === 0 || !departamentoId || !idsLiderados.includes(Number(departamentoId))) {
+        await borrarSubidos(subidos);
         return res.status(403).json({ mensaje: 'Solo puedes enviar anuncios a tu propio departamento' });
       }
     }
@@ -101,6 +192,15 @@ router.post('/', verificarToken, requierePermiso('anuncios.crear'), async (req, 
       creadoPorUsuarioId: req.usuario.id
     });
 
+    try {
+      await anuncioModel.agregarArchivos(id, aArchivosParaGuardar(subidos));
+    } catch (errArchivos) {
+      // Si no se pudieron registrar los archivos, se deshace todo para no dejar un anuncio incompleto.
+      await anuncioModel.eliminar(id).catch(() => {});
+      await borrarSubidos(subidos);
+      throw errArchivos;
+    }
+
     if (esInmediato) {
       const anuncio = await anuncioModel.buscarPorId(id);
       await notificarPublicacion(anuncio);
@@ -113,19 +213,25 @@ router.post('/', verificarToken, requierePermiso('anuncios.crear'), async (req, 
   }
 });
 
-// PUT /api/anuncios/:id -> editar
-router.put('/:id', verificarToken, requierePermiso('anuncios.editar'), async (req, res) => {
+// PUT /api/anuncios/:id -> editar. Multipart: "archivos" (nuevos) y "eliminarArchivos" (ids de adjuntos a quitar).
+router.put('/:id', verificarToken, requierePermiso('anuncios.editar'), subirArchivos, async (req, res) => {
+  const subidos = req.files || [];
   try {
     const { titulo, contenido, departamentoId, fechaPublicacion } = req.body;
 
     if (!titulo || !titulo.trim() || !contenido || !contenido.trim()) {
+      await borrarSubidos(subidos);
       return res.status(400).json({ mensaje: 'El título y el contenido son obligatorios' });
     }
 
     const anuncio = await anuncioModel.buscarPorId(req.params.id);
-    if (!anuncio) return res.status(404).json({ mensaje: 'Anuncio no encontrado' });
+    if (!anuncio) {
+      await borrarSubidos(subidos);
+      return res.status(404).json({ mensaje: 'Anuncio no encontrado' });
+    }
 
     if (departamentoId && !(await departamentoModel.buscarPorId(departamentoId))) {
+      await borrarSubidos(subidos);
       return res.status(404).json({ mensaje: 'El departamento seleccionado no existe' });
     }
 
@@ -138,13 +244,26 @@ router.put('/:id', verificarToken, requierePermiso('anuncios.editar'), async (re
       // mismo creó, o lo de un departamento que se lidera (ej. el jefe de
       // área gestionando un anuncio de su equipo que publicó otra persona).
       if (!esCreador && !lideraDepartamentoDelAnuncio) {
+        await borrarSubidos(subidos);
         return res.status(403).json({ mensaje: 'Solo puedes editar anuncios que tú creaste o de un departamento que lideras' });
       }
 
       // Y no se puede reasignar el anuncio a un departamento que no se lidera.
       if (!veTodaLaEmpresa(req) && departamentoId && !idsLiderados.includes(Number(departamentoId))) {
+        await borrarSubidos(subidos);
         return res.status(403).json({ mensaje: 'Solo puedes enviar anuncios a tu propio departamento' });
       }
+    }
+
+    // Archivos que ya tiene y cuáles se quitan (un solo valor llega como texto, varios como arreglo)
+    const actuales = await anuncioModel.listarArchivos(anuncio.id);
+    const idsAQuitar = [].concat(req.body.eliminarArchivos || []).map(Number);
+    const aEliminar = actuales.filter(a => idsAQuitar.includes(a.id));
+    const quedan = actuales.length - aEliminar.length;
+
+    if (quedan + subidos.length > MAX_ARCHIVOS) {
+      await borrarSubidos(subidos);
+      return res.status(400).json({ mensaje: `Un anuncio puede tener como máximo ${MAX_ARCHIVOS} archivos adjuntos` });
     }
 
     await anuncioModel.actualizar(req.params.id, {
@@ -153,6 +272,13 @@ router.put('/:id', verificarToken, requierePermiso('anuncios.editar'), async (re
       departamentoId: departamentoId || null,
       fechaPublicacion: fechaPublicacion ? new Date(fechaPublicacion) : anuncio.fecha_publicacion
     });
+
+    await anuncioModel.agregarArchivos(anuncio.id, aArchivosParaGuardar(subidos));
+
+    for (const archivo of aEliminar) {
+      await anuncioModel.eliminarArchivo(archivo.id);
+      await borrarDeCloudinary(archivo.archivo_ruta, archivo.archivo_mime);
+    }
 
     res.json({ mensaje: 'Anuncio actualizado correctamente' });
   } catch (err) {
@@ -179,7 +305,10 @@ router.delete('/:id', verificarToken, requierePermiso('anuncios.eliminar'), asyn
       }
     }
 
-    await anuncioModel.eliminar(req.params.id);
+    const archivos = await anuncioModel.listarArchivos(anuncio.id);
+    await anuncioModel.eliminar(req.params.id); // los registros de archivos se borran en cascada
+    for (const archivo of archivos) await borrarDeCloudinary(archivo.archivo_ruta, archivo.archivo_mime);
+
     res.json({ mensaje: 'Anuncio eliminado correctamente' });
   } catch (err) {
     console.error(err);
