@@ -89,6 +89,8 @@ function motivoNoSePuedeEliminar(sqlMessage) {
       return 'tiene puestos definidos dentro de él';
     case 'empleados':
       return 'tiene empleados asignados';
+    case 'anuncios_departamentos':
+      return 'tiene anuncios dirigidos a él';
     default:
       return 'tiene información asociada en otro módulo';
   }

@@ -25,6 +25,43 @@ async function departamentosLideradosPor(usuarioId) {
   return departamentos.map(d => d.id);
 }
 
+// Departamentos destino que llegan del formulario (campo repetido "departamentoIds").
+// Un solo valor llega como texto y varios como arreglo; sin ninguno = "Todos los departamentos".
+function leerDepartamentoIds(body) {
+  const ids = [].concat(body.departamentoIds || []).map(Number).filter(n => Number.isInteger(n) && n > 0);
+  return [...new Set(ids)];
+}
+
+// Valida los departamentos destino. Devuelve { status, mensaje } si hay un problema, o null si todo está bien.
+// Un Jefe de área solo puede enviar a los departamentos que lidera (nunca a "Todos" ni a otros);
+// quien ve toda la empresa (o gestiona todos los anuncios) puede elegir cualquier combinación.
+async function validarDepartamentosDestino(req, departamentoIds, sinLimiteDeJefe = false) {
+  for (const id of departamentoIds) {
+    if (!(await departamentoModel.buscarPorId(id))) {
+      return { status: 404, mensaje: 'Alguno de los departamentos seleccionados no existe' };
+    }
+  }
+
+  if (!sinLimiteDeJefe && !veTodaLaEmpresa(req)) {
+    const idsLiderados = await departamentosLideradosPor(req.usuario.id);
+    if (idsLiderados.length === 0 || departamentoIds.length === 0 || !departamentoIds.every(id => idsLiderados.includes(id))) {
+      return { status: 403, mensaje: 'Solo puedes enviar anuncios a los departamentos que lideras' };
+    }
+  }
+  return null;
+}
+
+// Gestionar (editar/eliminar) un anuncio: permiso de gestionar todos, ser su creador, o liderar
+// TODOS los departamentos a los que va dirigido (si va a "Todos" solo aplican los dos primeros).
+async function puedeGestionarAnuncio(req, anuncio) {
+  if (puedeGestionarTodos(req)) return true;
+  if (anuncio.creado_por_usuario_id === req.usuario.id) return true;
+  if (veTodaLaEmpresa(req) || anuncio.departamento_ids.length === 0) return false;
+
+  const idsLiderados = await departamentosLideradosPor(req.usuario.id);
+  return anuncio.departamento_ids.every(id => idsLiderados.includes(id));
+}
+
 // ---------- Archivos adjuntos ----------
 
 // Borra un archivo de Cloudinary (ignora errores: no debe impedir la operación principal)
@@ -74,17 +111,18 @@ async function puedeVerAnuncio(req, anuncio) {
   if (veTodaLaEmpresa(req)) return true;
 
   const publicado = new Date(anuncio.fecha_publicacion) <= new Date();
-  if (!anuncio.departamento_id) return publicado;
+  const destinos = anuncio.departamento_ids;
+  if (destinos.length === 0) return publicado;
 
   const idsLiderados = await departamentosLideradosPor(req.usuario.id);
-  if (idsLiderados.includes(anuncio.departamento_id)) return true;
+  if (destinos.some(id => idsLiderados.includes(id))) return true;
 
   const empleado = await obtenerEmpleadoDeUsuario(req.usuario.id);
-  return !!empleado && empleado.departamento_id === anuncio.departamento_id && publicado;
+  return !!empleado && destinos.includes(empleado.departamento_id) && publicado;
 }
 
 async function notificarPublicacion(anuncio) {
-  const correos = await anuncioModel.obtenerCorreosDestinatarios(anuncio.departamento_id);
+  const correos = await anuncioModel.obtenerCorreosDestinatarios(anuncio.departamento_ids);
   if (correos.length === 0) return;
 
   await enviarCorreo(
@@ -159,25 +197,18 @@ router.get('/:id/archivos/:archivoId', verificarToken, requierePermiso('anuncios
 router.post('/', verificarToken, requierePermiso('anuncios.crear'), subirArchivos, async (req, res) => {
   const subidos = req.files || [];
   try {
-    let { titulo, contenido, departamentoId, fechaPublicacion } = req.body;
+    let { titulo, contenido, fechaPublicacion } = req.body;
+    const departamentoIds = leerDepartamentoIds(req.body);
 
     if (!titulo || !titulo.trim() || !contenido || !contenido.trim()) {
       await borrarSubidos(subidos);
       return res.status(400).json({ mensaje: 'El título y el contenido son obligatorios' });
     }
 
-    if (departamentoId && !(await departamentoModel.buscarPorId(departamentoId))) {
+    const problema = await validarDepartamentosDestino(req, departamentoIds);
+    if (problema) {
       await borrarSubidos(subidos);
-      return res.status(404).json({ mensaje: 'El departamento seleccionado no existe' });
-    }
-
-    // Un Jefe de área solo puede enviar a su propio departamento (nunca a "Todos" ni a otro).
-    if (!veTodaLaEmpresa(req)) {
-      const idsLiderados = await departamentosLideradosPor(req.usuario.id);
-      if (idsLiderados.length === 0 || !departamentoId || !idsLiderados.includes(Number(departamentoId))) {
-        await borrarSubidos(subidos);
-        return res.status(403).json({ mensaje: 'Solo puedes enviar anuncios a tu propio departamento' });
-      }
+      return res.status(problema.status).json({ mensaje: problema.mensaje });
     }
 
     const fecha = fechaPublicacion ? new Date(fechaPublicacion) : new Date();
@@ -186,7 +217,7 @@ router.post('/', verificarToken, requierePermiso('anuncios.crear'), subirArchivo
     const id = await anuncioModel.crear({
       titulo: titulo.trim(),
       contenido: contenido.trim(),
-      departamentoId: departamentoId || null,
+      departamentoIds,
       fechaPublicacion: fecha,
       notificado: esInmediato,
       creadoPorUsuarioId: req.usuario.id
@@ -217,7 +248,8 @@ router.post('/', verificarToken, requierePermiso('anuncios.crear'), subirArchivo
 router.put('/:id', verificarToken, requierePermiso('anuncios.editar'), subirArchivos, async (req, res) => {
   const subidos = req.files || [];
   try {
-    const { titulo, contenido, departamentoId, fechaPublicacion } = req.body;
+    const { titulo, contenido, fechaPublicacion } = req.body;
+    const departamentoIds = leerDepartamentoIds(req.body);
 
     if (!titulo || !titulo.trim() || !contenido || !contenido.trim()) {
       await borrarSubidos(subidos);
@@ -230,29 +262,19 @@ router.put('/:id', verificarToken, requierePermiso('anuncios.editar'), subirArch
       return res.status(404).json({ mensaje: 'Anuncio no encontrado' });
     }
 
-    if (departamentoId && !(await departamentoModel.buscarPorId(departamentoId))) {
+    // Sin el permiso de "gestionar todos", solo se puede editar lo que uno mismo creó, o lo que
+    // va únicamente a departamentos que se lideran (ej. el jefe de área gestionando un anuncio
+    // de su equipo que publicó otra persona).
+    if (!(await puedeGestionarAnuncio(req, anuncio))) {
       await borrarSubidos(subidos);
-      return res.status(404).json({ mensaje: 'El departamento seleccionado no existe' });
+      return res.status(403).json({ mensaje: 'Solo puedes editar anuncios que tú creaste o dirigidos únicamente a departamentos que lideras' });
     }
 
-    if (!puedeGestionarTodos(req)) {
-      const idsLiderados = veTodaLaEmpresa(req) ? [] : await departamentosLideradosPor(req.usuario.id);
-      const esCreador = anuncio.creado_por_usuario_id === req.usuario.id;
-      const lideraDepartamentoDelAnuncio = !!anuncio.departamento_id && idsLiderados.includes(anuncio.departamento_id);
-
-      // Sin el permiso de "gestionar todos", solo se puede editar lo que uno
-      // mismo creó, o lo de un departamento que se lidera (ej. el jefe de
-      // área gestionando un anuncio de su equipo que publicó otra persona).
-      if (!esCreador && !lideraDepartamentoDelAnuncio) {
-        await borrarSubidos(subidos);
-        return res.status(403).json({ mensaje: 'Solo puedes editar anuncios que tú creaste o de un departamento que lideras' });
-      }
-
-      // Y no se puede reasignar el anuncio a un departamento que no se lidera.
-      if (!veTodaLaEmpresa(req) && departamentoId && !idsLiderados.includes(Number(departamentoId))) {
-        await borrarSubidos(subidos);
-        return res.status(403).json({ mensaje: 'Solo puedes enviar anuncios a tu propio departamento' });
-      }
+    // Y no se puede reasignar el anuncio a departamentos que no se lideran.
+    const problema = await validarDepartamentosDestino(req, departamentoIds, puedeGestionarTodos(req));
+    if (problema) {
+      await borrarSubidos(subidos);
+      return res.status(problema.status).json({ mensaje: problema.mensaje });
     }
 
     // Archivos que ya tiene y cuáles se quitan (un solo valor llega como texto, varios como arreglo)
@@ -269,7 +291,7 @@ router.put('/:id', verificarToken, requierePermiso('anuncios.editar'), subirArch
     await anuncioModel.actualizar(req.params.id, {
       titulo: titulo.trim(),
       contenido: contenido.trim(),
-      departamentoId: departamentoId || null,
+      departamentoIds,
       fechaPublicacion: fechaPublicacion ? new Date(fechaPublicacion) : anuncio.fecha_publicacion
     });
 
@@ -293,16 +315,10 @@ router.delete('/:id', verificarToken, requierePermiso('anuncios.eliminar'), asyn
     const anuncio = await anuncioModel.buscarPorId(req.params.id);
     if (!anuncio) return res.status(404).json({ mensaje: 'Anuncio no encontrado' });
 
-    if (!puedeGestionarTodos(req)) {
-      const idsLiderados = veTodaLaEmpresa(req) ? [] : await departamentosLideradosPor(req.usuario.id);
-      const esCreador = anuncio.creado_por_usuario_id === req.usuario.id;
-      const lideraDepartamentoDelAnuncio = !!anuncio.departamento_id && idsLiderados.includes(anuncio.departamento_id);
-
-      // Sin el permiso de "gestionar todos", solo se puede eliminar lo que
-      // uno mismo creó, o lo de un departamento que se lidera.
-      if (!esCreador && !lideraDepartamentoDelAnuncio) {
-        return res.status(403).json({ mensaje: 'Solo puedes eliminar anuncios que tú creaste o de un departamento que lideras' });
-      }
+    // Sin el permiso de "gestionar todos", solo se puede eliminar lo que uno mismo creó,
+    // o lo que va únicamente a departamentos que se lideran.
+    if (!(await puedeGestionarAnuncio(req, anuncio))) {
+      return res.status(403).json({ mensaje: 'Solo puedes eliminar anuncios que tú creaste o dirigidos únicamente a departamentos que lideras' });
     }
 
     const archivos = await anuncioModel.listarArchivos(anuncio.id);

@@ -1,89 +1,124 @@
 const pool = require('../db'); //importar para tener conexión con la base de datos
 
+// ---------- Departamentos destino ----------
+// Un anuncio puede ir a varios departamentos (tabla anuncios_departamentos).
+// Sin ninguna fila = "Todos los departamentos" (incluye a los que se creen después).
+
+const SQL_DEPARTAMENTO_NOMBRES = `(SELECT GROUP_CONCAT(d.nombre ORDER BY d.nombre SEPARATOR ', ')
+          FROM anuncios_departamentos ad JOIN departamentos d ON d.id = ad.departamento_id
+          WHERE ad.anuncio_id = a.id) AS departamento_nombre`;
+const SQL_DEPARTAMENTO_IDS = `(SELECT GROUP_CONCAT(ad.departamento_id)
+          FROM anuncios_departamentos ad WHERE ad.anuncio_id = a.id) AS departamento_ids_txt`;
+const SQL_TOTAL_ARCHIVOS = `(SELECT COUNT(*) FROM anuncios_archivos aa WHERE aa.anuncio_id = a.id) AS total_archivos`;
+
+// Condiciones reutilizables sobre el alias "a"
+const SQL_ES_GENERAL = `NOT EXISTS (SELECT 1 FROM anuncios_departamentos x WHERE x.anuncio_id = a.id)`;
+const SQL_ES_DE_ALGUN_DEPTO = `EXISTS (SELECT 1 FROM anuncios_departamentos x WHERE x.anuncio_id = a.id AND x.departamento_id IN (?))`;
+
+// Convierte el texto "1,3" en un arreglo [1, 3] y deja solo los campos que usa el frontend.
+function conDepartamentos(row) {
+  if (!row) return row;
+  const { departamento_ids_txt, departamento_id, ...resto } = row;
+  return {
+    ...resto,
+    departamento_ids: departamento_ids_txt ? departamento_ids_txt.split(',').map(Number) : []
+  };
+}
+
+async function establecerDepartamentos(anuncioId, departamentoIds) {
+  await pool.query('DELETE FROM anuncios_departamentos WHERE anuncio_id = ?', [anuncioId]);
+  for (const departamentoId of departamentoIds || []) {
+    await pool.query(
+      'INSERT INTO anuncios_departamentos (anuncio_id, departamento_id) VALUES (?, ?)',
+      [anuncioId, departamentoId]
+    );
+  }
+}
+
 async function crear(datos) { //Recibe un objeto "datos"
   const [result] = await pool.query(
-    `INSERT INTO anuncios (titulo, contenido, departamento_id, fecha_publicacion, notificado, creado_por_usuario_id) 
-     VALUES (?, ?, ?, ?, ?, ?)`, //De esta forma no se pegan datos //snake_case
+    `INSERT INTO anuncios (titulo, contenido, fecha_publicacion, notificado, creado_por_usuario_id)
+     VALUES (?, ?, ?, ?, ?)`, //De esta forma no se pegan datos //snake_case
      //En este array se insertan los datos ordenadamente
-    [datos.titulo, datos.contenido, datos.departamentoId, datos.fechaPublicacion, datos.notificado ? 1 : 0, datos.creadoPorUsuarioId] //Si se notifica 1 sino 0, camelCase 
+    [datos.titulo, datos.contenido, datos.fechaPublicacion, datos.notificado ? 1 : 0, datos.creadoPorUsuarioId] //Si se notifica 1 sino 0, camelCase
   );
-  return result.insertId; 
+  await establecerDepartamentos(result.insertId, datos.departamentoIds);
+  return result.insertId;
 }
 
 async function listarTodos() {
   const [rows] = await pool.query(
     `SELECT a.*, u.nombre AS autor_nombre, r.nombre AS autor_rol,
-            d.nombre AS departamento_nombre,
-            (SELECT COUNT(*) FROM anuncios_archivos aa WHERE aa.anuncio_id = a.id) AS total_archivos
+            ${SQL_DEPARTAMENTO_NOMBRES}, ${SQL_DEPARTAMENTO_IDS},
+            ${SQL_TOTAL_ARCHIVOS}
      FROM anuncios a
      JOIN usuarios u ON u.id = a.creado_por_usuario_id
      LEFT JOIN roles r ON r.id = u.rol_id
-     LEFT JOIN departamentos d ON d.id = a.departamento_id
      ORDER BY a.fecha_publicacion DESC`
   );
-  return rows;
+  return rows.map(conDepartamentos);
 }
 
 // Anuncios que puede VER un usuario que no es admin
 async function listarVisiblesPara(departamentoIds, incluirProgramadosPropios) {
+  const columnas = `a.*, u.nombre AS autor_nombre, r.nombre AS autor_rol,
+            ${SQL_DEPARTAMENTO_NOMBRES}, ${SQL_DEPARTAMENTO_IDS},
+            ${SQL_TOTAL_ARCHIVOS}`;
+  const desde = `FROM anuncios a
+     JOIN usuarios u ON u.id = a.creado_por_usuario_id
+     LEFT JOIN roles r ON r.id = u.rol_id`;
+
   if (!departamentoIds || departamentoIds.length === 0) {
     const [rows] = await pool.query( //Solo generales
-      `SELECT a.*, u.nombre AS autor_nombre, r.nombre AS autor_rol, d.nombre AS departamento_nombre,
-              (SELECT COUNT(*) FROM anuncios_archivos aa WHERE aa.anuncio_id = a.id) AS total_archivos
-       FROM anuncios a
-       JOIN usuarios u ON u.id = a.creado_por_usuario_id
-       LEFT JOIN roles r ON r.id = u.rol_id
-       LEFT JOIN departamentos d ON d.id = a.departamento_id
-       WHERE a.departamento_id IS NULL AND a.fecha_publicacion <= NOW()
+      `SELECT ${columnas}
+       ${desde}
+       WHERE ${SQL_ES_GENERAL} AND a.fecha_publicacion <= NOW()
        ORDER BY a.fecha_publicacion DESC`
     );
-    return rows;
+    return rows.map(conDepartamentos);
   }
 
   const condicionPropios = incluirProgramadosPropios //ver los programados (jefe)
-    ? 'a.departamento_id IN (?)'
-    : '(a.departamento_id IN (?) AND a.fecha_publicacion <= NOW())';
+    ? SQL_ES_DE_ALGUN_DEPTO
+    : `(${SQL_ES_DE_ALGUN_DEPTO} AND a.fecha_publicacion <= NOW())`;
 
   const [rows] = await pool.query(
-    `SELECT a.*, u.nombre AS autor_nombre, r.nombre AS autor_rol, d.nombre AS departamento_nombre,
-              (SELECT COUNT(*) FROM anuncios_archivos aa WHERE aa.anuncio_id = a.id) AS total_archivos
-     FROM anuncios a
-     JOIN usuarios u ON u.id = a.creado_por_usuario_id
-     LEFT JOIN roles r ON r.id = u.rol_id
-     LEFT JOIN departamentos d ON d.id = a.departamento_id
-     WHERE (a.departamento_id IS NULL AND a.fecha_publicacion <= NOW())
+    `SELECT ${columnas}
+     ${desde}
+     WHERE (${SQL_ES_GENERAL} AND a.fecha_publicacion <= NOW())
         OR ${condicionPropios}
      ORDER BY a.fecha_publicacion DESC`,
     [departamentoIds]
   );
-  return rows;
+  return rows.map(conDepartamentos);
 }
 
 async function buscarPorId(id) {
   const [rows] = await pool.query(
-    `SELECT a.*, u.nombre AS autor_nombre, r.nombre AS autor_rol, d.nombre AS departamento_nombre,
-              (SELECT COUNT(*) FROM anuncios_archivos aa WHERE aa.anuncio_id = a.id) AS total_archivos
+    `SELECT a.*, u.nombre AS autor_nombre, r.nombre AS autor_rol,
+            ${SQL_DEPARTAMENTO_NOMBRES}, ${SQL_DEPARTAMENTO_IDS},
+            ${SQL_TOTAL_ARCHIVOS}
      FROM anuncios a
      JOIN usuarios u ON u.id = a.creado_por_usuario_id
      LEFT JOIN roles r ON r.id = u.rol_id
-     LEFT JOIN departamentos d ON d.id = a.departamento_id
      WHERE a.id = ?`,
     [id]
   );
-  return rows[0];
+  return conDepartamentos(rows[0]);
 }
 
 async function actualizar(id, datos) {
   await pool.query(
     `UPDATE anuncios
-     SET titulo = ?, contenido = ?, departamento_id = ?, fecha_publicacion = ?, fecha_edicion = NOW()
+     SET titulo = ?, contenido = ?, fecha_publicacion = ?, fecha_edicion = NOW()
      WHERE id = ?`,
-    [datos.titulo, datos.contenido, datos.departamentoId, datos.fechaPublicacion, id]
+    [datos.titulo, datos.contenido, datos.fechaPublicacion, id]
   );
+  await establecerDepartamentos(id, datos.departamentoIds);
 }
 
 async function eliminar(id) {
-  await pool.query('DELETE FROM anuncios WHERE id = ?', [id]);
+  await pool.query('DELETE FROM anuncios WHERE id = ?', [id]); // anuncios_departamentos y archivos se borran en cascada
 }
 
 // ---------- Archivos adjuntos (hasta 5 por anuncio; tabla anuncios_archivos) ----------
@@ -131,31 +166,30 @@ async function marcarNotificado(id) {
 // Anuncios programados cuya fecha de publicación ya llegó y aún no se notificaron (para el cron).
 async function listarPendientesDeNotificar() {
   const [rows] = await pool.query(
-    `SELECT a.*, d.nombre AS departamento_nombre,
-            (SELECT COUNT(*) FROM anuncios_archivos aa WHERE aa.anuncio_id = a.id) AS total_archivos
+    `SELECT a.*, ${SQL_DEPARTAMENTO_NOMBRES}, ${SQL_DEPARTAMENTO_IDS},
+            ${SQL_TOTAL_ARCHIVOS}
      FROM anuncios a
-     LEFT JOIN departamentos d ON d.id = a.departamento_id
      WHERE a.notificado = 0 AND a.fecha_publicacion <= NOW()`
   );
-  return rows;
+  return rows.map(conDepartamentos);
 }
 
 // Correos de los destinatarios de un anuncio: todos los usuarios activos si es
-// para "Todos" (departamentoId null), o solo los del departamento indicado.
-async function obtenerCorreosDestinatarios(departamentoId) {
-  if (!departamentoId) {
+// para "Todos" (sin departamentos), o solo los de los departamentos indicados (sin repetir).
+async function obtenerCorreosDestinatarios(departamentoIds) {
+  if (!departamentoIds || departamentoIds.length === 0) {
     const [rows] = await pool.query(
-      `SELECT email FROM usuarios WHERE activo = 1 AND email IS NOT NULL`
+      `SELECT DISTINCT email FROM usuarios WHERE activo = 1 AND email IS NOT NULL`
     );
     return rows.map(r => r.email);
   }
 
   const [rows] = await pool.query(
-    `SELECT u.email
+    `SELECT DISTINCT u.email
      FROM usuarios u
      JOIN empleados e ON e.id = u.empleado_id
-     WHERE e.departamento_id = ? AND u.activo = 1 AND u.email IS NOT NULL`,
-    [departamentoId]
+     WHERE e.departamento_id IN (?) AND u.activo = 1 AND u.email IS NOT NULL`,
+    [departamentoIds]
   );
   return rows.map(r => r.email);
 }

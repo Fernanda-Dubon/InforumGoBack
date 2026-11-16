@@ -31,11 +31,13 @@ async function totalMisPendientes(empleadoId) {
 //Ultimos 5 anuncios
 async function ultimosAnuncios(departamentoId) {
   const [rows] = await pool.query(
-    //Anuncios generales o solo de su departamento -> departamento
-    `SELECT titulo, contenido, fecha_publicacion
-     FROM anuncios
-     WHERE fecha_publicacion <= NOW() AND (departamento_id IS NULL OR departamento_id = ?)
-     ORDER BY fecha_publicacion DESC
+    //Anuncios generales (sin departamentos) o dirigidos, entre otros, a su departamento
+    `SELECT a.titulo, a.contenido, a.fecha_publicacion
+     FROM anuncios a
+     WHERE a.fecha_publicacion <= NOW()
+       AND (NOT EXISTS (SELECT 1 FROM anuncios_departamentos x WHERE x.anuncio_id = a.id)
+            OR EXISTS (SELECT 1 FROM anuncios_departamentos x WHERE x.anuncio_id = a.id AND x.departamento_id = ?))
+     ORDER BY a.fecha_publicacion DESC
      LIMIT 5`,
     [departamentoId]
   );

@@ -6,7 +6,7 @@ async function revisarAnunciosProgramados() { //Función asíncrona
   const pendientes = await anuncioModel.listarPendientesDeNotificar();
 
   for (const anuncio of pendientes) { //arreglo de correos pendientes 
-    const correos = await anuncioModel.obtenerCorreosDestinatarios(anuncio.departamento_id); 
+    const correos = await anuncioModel.obtenerCorreosDestinatarios(anuncio.departamento_ids); 
 
     if (correos.length > 0) {
       await enviarCorreo(
