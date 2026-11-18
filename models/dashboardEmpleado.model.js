@@ -32,7 +32,7 @@ async function totalMisPendientes(empleadoId) {
 async function ultimosAnuncios(departamentoId) {
   const [rows] = await pool.query(
     //Anuncios generales (sin departamentos) o dirigidos, entre otros, a su departamento
-    `SELECT a.titulo, a.contenido, a.fecha_publicacion
+    `SELECT a.id, a.titulo, a.contenido, a.fecha_publicacion
      FROM anuncios a
      WHERE a.fecha_publicacion <= NOW()
        AND (NOT EXISTS (SELECT 1 FROM anuncios_departamentos x WHERE x.anuncio_id = a.id)
