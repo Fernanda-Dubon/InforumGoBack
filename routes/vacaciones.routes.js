@@ -9,6 +9,7 @@ const disponibilidadModel = require('../models/disponibilidad.model');
 const { obtenerEmpleadoDeUsuario } = require('../models/usuario.model');
 const { enviarCorreo } = require('../utils/mailer');
 const { fechaEsHoyOFutura } = require('../utils/validarFechas');
+const { enlaceFront, botonEnlaceHtml } = require('../utils/enlaces');
 
 const router = express.Router();
 
@@ -221,7 +222,8 @@ router.post('/', verificarToken, requierePermiso('vacaciones.crear'), async (req
       `<p><strong>${empleado.nombre_completo}</strong> (${empleado.departamento_nombre} / ${empleado.puesto_nombre}) solicitó vacaciones.</p>
        <p><strong>Del:</strong> ${fechaInicio} <strong>al:</strong> ${fechaFin} (${diasSolicitados} días laborables)</p>
        <p><strong>Saldo disponible antes de esta solicitud:</strong> ${saldo.diasDisponibles} días</p>
-       <p>Ingresa a InforumGo para revisarla.</p>`
+       <p>Ingresa a InforumGo para revisarla.</p>
+       ${botonEnlaceHtml(enlaceFront('/rrhh/vacaciones/' + id), 'Revisar solicitud')}`
     );
 
     res.status(201).json({ id, diasSolicitados, mensaje: 'Solicitud de vacaciones enviada correctamente' });
@@ -287,7 +289,8 @@ router.put(
            (${solicitud.dias_solicitados} días) fue <strong style="color:${colorEstado}">${estado}</strong>.</p>
            ${estado === 'Aprobado' ? `<p>Debes regresar a laborar el <strong>${solicitud.fecha_fin}</strong>.</p>` : ''}
            ${comentario ? `<p><strong>Comentario:</strong> ${comentario}</p>` : ''}
-           <p>Ingresa a InforumGo para más detalles.</p>`
+           <p>Ingresa a InforumGo para más detalles.</p>
+           ${botonEnlaceHtml(enlaceFront('/rrhh/vacaciones/' + req.params.id), 'Ver mi solicitud')}`
         );
       }
 
@@ -380,7 +383,8 @@ router.delete('/:id', verificarToken, requierePermiso('vacaciones.eliminar'), as
           'Tu solicitud de vacaciones fue eliminada',
           `<p>Hola ${solicitud.nombre_completo},</p>
            <p>Tu solicitud de vacaciones del <strong>${solicitud.fecha_inicio}</strong> al <strong>${solicitud.fecha_fin}</strong> fue eliminada.</p>
-           <p>Si tienes dudas sobre esto, contacta a RRHH.</p>`
+           <p>Si tienes dudas sobre esto, contacta a RRHH.</p>
+           ${botonEnlaceHtml(enlaceFront('/rrhh/vacaciones'), 'Ver mis solicitudes', 'verlas')}`
         );
       }
     }

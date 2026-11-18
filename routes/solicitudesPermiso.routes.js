@@ -8,6 +8,7 @@ const disponibilidadModel = require('../models/disponibilidad.model');
 const { obtenerEmpleadoDeUsuario } = require('../models/usuario.model');
 const { enviarCorreo } = require('../utils/mailer');
 const { fechaEsHoyOFutura } = require('../utils/validarFechas');
+const { enlaceFront, botonEnlaceHtml } = require('../utils/enlaces');
 
 const router = express.Router();
 
@@ -191,7 +192,8 @@ router.post('/', verificarToken, requierePermiso('permisos.crear'), async (req, 
        <p><strong>Del:</strong> ${fechaInicio} <strong>al:</strong> ${fechaFin}</p>
        <p><strong>Horario:</strong> ${horario}</p>
        <p><strong>Motivo:</strong> ${validacionMotivo.otro ? 'Otro: ' + escaparHtml(validacionMotivo.otro) : motivo}</p>
-       <p>Ingresa a InforumGo para revisarla.</p>`
+       <p>Ingresa a InforumGo para revisarla.</p>
+       ${botonEnlaceHtml(enlaceFront('/rrhh/permisos/' + id), 'Revisar solicitud')}`
     );
 
     res.status(201).json({ id, mensaje: 'Solicitud enviada correctamente' });
@@ -251,7 +253,8 @@ router.put(
            <p>Tu solicitud de permiso del <strong>${solicitud.fecha_inicio}</strong> al <strong>${solicitud.fecha_fin}</strong>
            fue <strong style="color:${colorEstado}">${estado}</strong>.</p>
            ${comentario ? `<p><strong>Comentario:</strong> ${comentario}</p>` : ''}
-           <p>Ingresa a InforumGo para más detalles.</p>`
+           <p>Ingresa a InforumGo para más detalles.</p>
+           ${botonEnlaceHtml(enlaceFront('/rrhh/permisos/' + req.params.id), 'Ver mi solicitud')}`
         );
       }
 
@@ -342,7 +345,8 @@ router.delete('/:id', verificarToken, requierePermiso('permisos.eliminar'), asyn
           'Tu solicitud de permiso fue eliminada',
           `<p>Hola ${solicitud.nombre_completo},</p>
            <p>Tu solicitud de permiso del <strong>${solicitud.fecha_inicio}</strong> al <strong>${solicitud.fecha_fin}</strong> fue eliminada.</p>
-           <p>Si tienes dudas sobre esto, contacta a RRHH.</p>`
+           <p>Si tienes dudas sobre esto, contacta a RRHH.</p>
+           ${botonEnlaceHtml(enlaceFront('/rrhh/permisos'), 'Ver mis solicitudes', 'verlas')}`
         );
       }
     }

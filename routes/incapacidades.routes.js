@@ -10,6 +10,7 @@ const disponibilidadModel = require('../models/disponibilidad.model');
 const { obtenerEmpleadoDeUsuario } = require('../models/usuario.model');
 const { enviarCorreo } = require('../utils/mailer');
 const { fechaEsHoyOFutura } = require('../utils/validarFechas');
+const { enlaceFront, botonEnlaceHtml } = require('../utils/enlaces');
 
 const router = express.Router();
 
@@ -254,7 +255,8 @@ router.post('/', verificarToken, requierePermiso('incapacidades.crear'), (req, r
          ${numero ? `<p><strong>N.º de incapacidad:</strong> ${numero}</p>` : ''}
          <p><strong>Del:</strong> ${fechaInicio} <strong>al:</strong> ${fechaFin}</p>
          <p><strong>Diagnóstico:</strong> ${diagnostico}</p>
-         <p>Ingresa a InforumGo para revisar la evidencia adjunta.</p>`
+         <p>Ingresa a InforumGo para revisar la evidencia adjunta.</p>
+         ${botonEnlaceHtml(enlaceFront('/rrhh/incapacidades/' + id), 'Revisar incapacidad')}`
       );
 
       res.status(201).json({ id, mensaje: 'Incapacidad registrada correctamente' });
@@ -316,7 +318,8 @@ router.put(
            <p>Tu incapacidad ${incapacidad.numero_incapacidad ? `N.º <strong>${incapacidad.numero_incapacidad}</strong> ` : ''}del <strong>${incapacidad.fecha_inicio}</strong> al <strong>${incapacidad.fecha_fin}</strong>
            fue <strong style="color:${colorEstado}">${estado}</strong>.</p>
            ${comentario ? `<p><strong>Comentario:</strong> ${comentario}</p>` : ''}
-           <p>Ingresa a InforumGo para más detalles.</p>`
+           <p>Ingresa a InforumGo para más detalles.</p>
+           ${botonEnlaceHtml(enlaceFront('/rrhh/incapacidades/' + req.params.id), 'Ver mi incapacidad')}`
         );
       }
 
@@ -463,7 +466,8 @@ router.delete('/:id', verificarToken, requierePermiso('incapacidades.eliminar'),
           'Tu incapacidad fue eliminada',
           `<p>Hola ${incapacidad.nombre_completo},</p>
            <p>Tu incapacidad ${incapacidad.numero_incapacidad ? `N.º <strong>${incapacidad.numero_incapacidad}</strong> ` : ''}del <strong>${incapacidad.fecha_inicio}</strong> al <strong>${incapacidad.fecha_fin}</strong> fue eliminada.</p>
-           <p>Si tienes dudas sobre esto, contacta a RRHH.</p>`
+           <p>Si tienes dudas sobre esto, contacta a RRHH.</p>
+           ${botonEnlaceHtml(enlaceFront('/rrhh/incapacidades'), 'Ver mis incapacidades', 'verlas')}`
         );
       }
     }
