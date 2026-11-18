@@ -11,6 +11,25 @@ const { fechaEsHoyOFutura } = require('../utils/validarFechas');
 
 const router = express.Router();
 
+const MOTIVOS_VALIDOS = ['Enfermedad', 'Familiar o Personal', 'Home Office', 'Especial', 'Sin Justificación', 'Sin goce de sueldo', 'Otro'];
+const OTRO_MAX = 100;
+
+// Valida el motivo. Con "Otro" hay que especificar cuál (texto libre); con cualquier otro motivo no se guarda texto.
+// Devuelve { error } o { otro } (el texto a guardar, o null).
+function validarMotivo(motivo, motivoOtro) {
+  if (!MOTIVOS_VALIDOS.includes(motivo)) return { error: 'Motivo inválido' };
+  if (motivo !== 'Otro') return { otro: null };
+
+  const texto = (motivoOtro || '').trim();
+  if (!texto) return { error: 'Especifica el motivo del permiso' };
+  if (texto.length > OTRO_MAX) return { error: `El motivo no puede superar los ${OTRO_MAX} caracteres` };
+  return { otro: texto };
+}
+
+function escaparHtml(texto) {
+  return String(texto).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
 // En vez de comparar el nombre del rol, se revisa un permiso — así
 // cualquier rol (con el nombre que sea) puede tener acceso a toda la
 // empresa, sin necesitar cambios de código.
@@ -119,15 +138,15 @@ router.get('/:id', verificarToken, requierePermiso('permisos.ver'), async (req, 
 
 router.post('/', verificarToken, requierePermiso('permisos.crear'), async (req, res) => {
   try {
-    const { fechaInicio, fechaFin, horario, motivo, comentario } = req.body;
+    const { fechaInicio, fechaFin, horario, motivo, motivoOtro, comentario } = req.body;
 
     if (!fechaInicio || !fechaFin || !horario || !motivo) {
       return res.status(400).json({ mensaje: 'Todos los campos son obligatorios' });
     }
 
-    const MOTIVOS_VALIDOS = ['Enfermedad', 'Familiar o Personal', 'Home Office', 'Especial', 'Sin Justificación', 'Sin goce de sueldo'];
-    if (!MOTIVOS_VALIDOS.includes(motivo)) {
-      return res.status(400).json({ mensaje: 'Motivo inválido' });
+    const validacionMotivo = validarMotivo(motivo, motivoOtro);
+    if (validacionMotivo.error) {
+      return res.status(400).json({ mensaje: validacionMotivo.error });
     }
 
     if (!fechaEsHoyOFutura(fechaInicio)) {
@@ -156,6 +175,7 @@ router.post('/', verificarToken, requierePermiso('permisos.crear'), async (req, 
       fechaFin,
       horario,
       motivo,
+      motivoOtro: validacionMotivo.otro,
       comentario,
       creadoPorUsuarioId: req.usuario.id
     });
@@ -170,7 +190,7 @@ router.post('/', verificarToken, requierePermiso('permisos.crear'), async (req, 
       `<p><strong>${empleado.nombre_completo}</strong> (${empleado.departamento_nombre} / ${empleado.puesto_nombre}) solicitó un permiso.</p>
        <p><strong>Del:</strong> ${fechaInicio} <strong>al:</strong> ${fechaFin}</p>
        <p><strong>Horario:</strong> ${horario}</p>
-       <p><strong>Motivo:</strong> ${motivo}</p>
+       <p><strong>Motivo:</strong> ${validacionMotivo.otro ? 'Otro: ' + escaparHtml(validacionMotivo.otro) : motivo}</p>
        <p>Ingresa a InforumGo para revisarla.</p>`
     );
 
@@ -245,10 +265,15 @@ router.put(
 
 router.put('/:id', verificarToken, requierePermiso('permisos.editar'), async (req, res) => {
   try {
-    const { fechaInicio, fechaFin, horario, motivo, comentario } = req.body;
+    const { fechaInicio, fechaFin, horario, motivo, motivoOtro, comentario } = req.body;
 
     if (!fechaInicio || !fechaFin || !horario || !motivo) {
       return res.status(400).json({ mensaje: 'Todos los campos son obligatorios' });
+    }
+
+    const validacionMotivo = validarMotivo(motivo, motivoOtro);
+    if (validacionMotivo.error) {
+      return res.status(400).json({ mensaje: validacionMotivo.error });
     }
 
     if (!fechaEsHoyOFutura(fechaInicio)) {
@@ -280,7 +305,7 @@ router.put('/:id', verificarToken, requierePermiso('permisos.editar'), async (re
       });
     }
 
-    await solicitudModel.actualizar(req.params.id, { fechaInicio, fechaFin, horario, motivo, comentario });
+    await solicitudModel.actualizar(req.params.id, { fechaInicio, fechaFin, horario, motivo, motivoOtro: validacionMotivo.otro, comentario });
     res.json({ mensaje: 'Solicitud actualizada correctamente' });
   } catch (err) {
     console.error(err);

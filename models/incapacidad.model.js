@@ -3,11 +3,11 @@ const pool = require('../db');
 async function crear(datos) {
   const [result] = await pool.query(
     `INSERT INTO incapacidades
-      (empleado_id, tipo_incapacidad, numero_incapacidad, fecha_inicio, fecha_fin,
+      (empleado_id, tipo_incapacidad, tipo_otro, numero_incapacidad, fecha_inicio, fecha_fin,
        diagnostico, archivo_nombre, archivo_ruta, archivo_mime, creado_por_usuario_id)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
-      datos.empleadoId, datos.tipoIncapacidad, datos.numeroIncapacidad,
+      datos.empleadoId, datos.tipoIncapacidad, datos.tipoOtro || null, datos.numeroIncapacidad,
       datos.fechaInicio, datos.fechaFin, datos.diagnostico,
       datos.archivoNombre, datos.archivoRuta, datos.archivoMime,
       datos.creadoPorUsuarioId
@@ -111,11 +111,11 @@ async function actualizar(id, datos) {
   if (datos.archivoRuta) {
     await pool.query(
       `UPDATE incapacidades
-       SET tipo_incapacidad = ?, numero_incapacidad = ?, fecha_inicio = ?, fecha_fin = ?,
+       SET tipo_incapacidad = ?, tipo_otro = ?, numero_incapacidad = ?, fecha_inicio = ?, fecha_fin = ?,
            diagnostico = ?, archivo_nombre = ?, archivo_ruta = ?, archivo_mime = ?
        WHERE id = ?`,
       [
-        datos.tipoIncapacidad, datos.numeroIncapacidad, datos.fechaInicio, datos.fechaFin,
+        datos.tipoIncapacidad, datos.tipoOtro || null, datos.numeroIncapacidad, datos.fechaInicio, datos.fechaFin,
         datos.diagnostico, datos.archivoNombre, datos.archivoRuta, datos.archivoMime, id
       ]
     );
@@ -124,9 +124,9 @@ async function actualizar(id, datos) {
     //Evita reemplazar con un archivo vacío
     await pool.query(
       `UPDATE incapacidades
-       SET tipo_incapacidad = ?, numero_incapacidad = ?, fecha_inicio = ?, fecha_fin = ?, diagnostico = ?
+       SET tipo_incapacidad = ?, tipo_otro = ?, numero_incapacidad = ?, fecha_inicio = ?, fecha_fin = ?, diagnostico = ?
        WHERE id = ?`,
-      [datos.tipoIncapacidad, datos.numeroIncapacidad, datos.fechaInicio, datos.fechaFin, datos.diagnostico, id]
+      [datos.tipoIncapacidad, datos.tipoOtro || null, datos.numeroIncapacidad, datos.fechaInicio, datos.fechaFin, datos.diagnostico, id]
     );
   }
 }

@@ -13,7 +13,24 @@ const { fechaEsHoyOFutura } = require('../utils/validarFechas');
 
 const router = express.Router();
 
-const TIPOS_VALIDOS = ['Enfermedad', 'Accidente laboral', 'Accidente externo', 'Maternidad'];
+const TIPOS_VALIDOS = ['Enfermedad', 'Accidente laboral', 'Accidente externo', 'Maternidad', 'Otro'];
+const OTRO_MAX = 100;
+
+// Con tipo "Otro" hay que especificar cuál (texto libre); con cualquier otro tipo no se guarda texto.
+// Devuelve { error } o { otro } (el texto a guardar, o null).
+function validarTipo(tipoIncapacidad, tipoOtro) {
+  if (!TIPOS_VALIDOS.includes(tipoIncapacidad)) return { error: 'Tipo de incapacidad inválido' };
+  if (tipoIncapacidad !== 'Otro') return { otro: null };
+
+  const texto = (tipoOtro || '').trim();
+  if (!texto) return { error: 'Especifica el tipo de incapacidad' };
+  if (texto.length > OTRO_MAX) return { error: `El tipo no puede superar los ${OTRO_MAX} caracteres` };
+  return { otro: texto };
+}
+
+function escaparHtml(texto) {
+  return String(texto).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
 
 function veTodaLaEmpresa(req) {
   return (req.usuario.permisos || []).includes('general.ver_toda_empresa');
@@ -161,7 +178,7 @@ router.post('/', verificarToken, requierePermiso('incapacidades.crear'), (req, r
     }
 
     try {
-      const { tipoIncapacidad, numeroIncapacidad, fechaInicio, fechaFin, diagnostico } = req.body;
+      const { tipoIncapacidad, tipoOtro, numeroIncapacidad, fechaInicio, fechaFin, diagnostico } = req.body;
 
       if (!tipoIncapacidad || !fechaInicio || !fechaFin || !diagnostico) {
         if (req.file) await eliminarEvidencia(req.file.filename);
@@ -171,9 +188,10 @@ router.post('/', verificarToken, requierePermiso('incapacidades.crear'), (req, r
       // El N.º de incapacidad es opcional. Sin número se guarda vacío ('') porque la columna no admite NULL.
       const numero = (numeroIncapacidad || '').trim();
 
-      if (!TIPOS_VALIDOS.includes(tipoIncapacidad)) {
+      const validacionTipo = validarTipo(tipoIncapacidad, tipoOtro);
+      if (validacionTipo.error) {
         if (req.file) await eliminarEvidencia(req.file.filename);
-        return res.status(400).json({ mensaje: 'Tipo de incapacidad inválido' });
+        return res.status(400).json({ mensaje: validacionTipo.error });
       }
 
       if (!fechaEsHoyOFutura(fechaInicio)) {
@@ -213,6 +231,7 @@ router.post('/', verificarToken, requierePermiso('incapacidades.crear'), (req, r
       const id = await incapacidadModel.crear({
         empleadoId: empleado.id,
         tipoIncapacidad,
+        tipoOtro: validacionTipo.otro,
         numeroIncapacidad: numero,
         fechaInicio,
         fechaFin,
@@ -231,7 +250,7 @@ router.post('/', verificarToken, requierePermiso('incapacidades.crear'), (req, r
         destinatarios,
         `Nueva incapacidad registrada — ${empleado.nombre_completo}`,
         `<p><strong>${empleado.nombre_completo}</strong> (${empleado.departamento_nombre} / ${empleado.puesto_nombre}) registró una incapacidad.</p>
-         <p><strong>Tipo:</strong> ${tipoIncapacidad}</p>
+         <p><strong>Tipo:</strong> ${validacionTipo.otro ? 'Otro: ' + escaparHtml(validacionTipo.otro) : tipoIncapacidad}</p>
          ${numero ? `<p><strong>N.º de incapacidad:</strong> ${numero}</p>` : ''}
          <p><strong>Del:</strong> ${fechaInicio} <strong>al:</strong> ${fechaFin}</p>
          <p><strong>Diagnóstico:</strong> ${diagnostico}</p>
@@ -316,7 +335,7 @@ router.put('/:id', verificarToken, requierePermiso('incapacidades.editar'), (req
     }
 
     try {
-      const { tipoIncapacidad, numeroIncapacidad, fechaInicio, fechaFin, diagnostico } = req.body;
+      const { tipoIncapacidad, tipoOtro, numeroIncapacidad, fechaInicio, fechaFin, diagnostico } = req.body;
 
       if (!tipoIncapacidad || !fechaInicio || !fechaFin || !diagnostico) {
         if (req.file) await eliminarEvidencia(req.file.filename);
@@ -326,9 +345,10 @@ router.put('/:id', verificarToken, requierePermiso('incapacidades.editar'), (req
       // El N.º de incapacidad es opcional. Sin número se guarda vacío ('') porque la columna no admite NULL.
       const numero = (numeroIncapacidad || '').trim();
 
-      if (!TIPOS_VALIDOS.includes(tipoIncapacidad)) {
+      const validacionTipo = validarTipo(tipoIncapacidad, tipoOtro);
+      if (validacionTipo.error) {
         if (req.file) await eliminarEvidencia(req.file.filename);
-        return res.status(400).json({ mensaje: 'Tipo de incapacidad inválido' });
+        return res.status(400).json({ mensaje: validacionTipo.error });
       }
 
       if (!fechaEsHoyOFutura(fechaInicio)) {
@@ -387,6 +407,7 @@ router.put('/:id', verificarToken, requierePermiso('incapacidades.editar'), (req
 
       await incapacidadModel.actualizar(req.params.id, {
         tipoIncapacidad,
+        tipoOtro: validacionTipo.otro,
         numeroIncapacidad: numero,
         fechaInicio,
         fechaFin,
