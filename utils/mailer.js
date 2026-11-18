@@ -20,7 +20,8 @@ async function llamarResend(cuerpo) {
   });
 }
 
-async function enviarCorreo(destinatarios, asunto, html) { //array de correos, asunto y html del cuerpo
+// adjuntos (opcional): [{ nombre, url }] — Resend descarga cada archivo desde su URL y lo adjunta al correo.
+async function enviarCorreo(destinatarios, asunto, html, adjuntos = []) { //array de correos, asunto, html del cuerpo y adjuntos
   if (!destinatarios || destinatarios.length === 0) return false; //1er validación
 
   if (!process.env.RESEND_API_KEY || !process.env.EMAIL_FROM) { //2da validación
@@ -29,6 +30,7 @@ async function enviarCorreo(destinatarios, asunto, html) { //array de correos, a
   }
 
   const cuerpo = { from: process.env.EMAIL_FROM, to: destinatarios, subject: asunto, html }; //Objeto que espera recibir resend
+  if (adjuntos.length > 0) cuerpo.attachments = adjuntos.map(a => ({ filename: a.nombre, path: a.url }));
 
   try {
     let respuesta = await llamarResend(cuerpo);

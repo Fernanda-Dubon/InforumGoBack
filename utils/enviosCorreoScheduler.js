@@ -1,6 +1,7 @@
 const cron = require('node-cron'); //librería node-cron (Ejecuta una función automáticamente cada cierto tiempo)
 const envioModel = require('../models/envioCorreo.model');
 const { enviarCorreo } = require('./mailer');
+const { urlFirmada } = require('./archivosCloudinary');
 
 function personalizar(texto, cliente) { //Esta función cambia un placeholder por un dato real
   return texto
@@ -13,6 +14,9 @@ async function procesarEnvio(envio) { //Función que procesa el envío 1 x 1
 
   const destinatarios = await envioModel.destinatariosPendientes(envio.id); //Lista de destinatarios con estado "Pendiente"
 
+  // Archivos de la plantilla: se arman una sola vez y se adjuntan a cada correo
+  const adjuntos = (envio.archivos || []).map(a => ({ nombre: a.archivo_nombre, url: urlFirmada(a.archivo_ruta, a.archivo_mime) }));
+
   for (const d of destinatarios) { //Recorre c/u, d es un objeto con los datos
     if (!d.correo) { //salta al siguiente
       await envioModel.marcarDestinatarioFallido(d.id, 'El cliente no tiene correo registrado');
@@ -24,7 +28,8 @@ async function procesarEnvio(envio) { //Función que procesa el envío 1 x 1
     const enviado = await enviarCorreo(
       [d.correo],
       personalizar(envio.asunto, d),
-      personalizar(envio.cuerpo, d).replace(/\n/g, '<br>')
+      personalizar(envio.cuerpo, d).replace(/\n/g, '<br>'),
+      adjuntos
     );
 
     if (enviado) { //Log en render

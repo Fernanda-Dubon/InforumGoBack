@@ -91,7 +91,16 @@ async function buscarPorId(id) {
     [id]
   );
 
-  return { ...envios[0], destinatarios };
+  // Archivos adjuntos de la plantilla: se envían junto con cada correo
+  const [archivos] = await pool.query(
+    `SELECT archivo_nombre, archivo_ruta, archivo_mime
+     FROM plantillas_archivos
+     WHERE plantilla_id = ?
+     ORDER BY id`,
+    [envios[0].plantilla_id]
+  );
+
+  return { ...envios[0], destinatarios, archivos };
 }
 
 // Los que el scheduler (cron) debe procesar: ya llegó su fecha (o son inmediatos).

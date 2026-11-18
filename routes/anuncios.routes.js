@@ -5,8 +5,8 @@ const anuncioModel = require('../models/anuncio.model');
 const departamentoModel = require('../models/departamento.model');
 const { obtenerEmpleadoDeUsuario } = require('../models/usuario.model');
 const { enviarCorreo } = require('../utils/mailer');
-const { v2: cloudinary } = require('cloudinary');
-const { uploadAnuncio, MAX_ARCHIVOS, tipoRecurso, mensajeErrorSubida } = require('../middleware/uploadAnuncio');
+const { uploadAnuncio, MAX_ARCHIVOS, mensajeErrorSubida } = require('../middleware/uploadAnuncio');
+const { borrarDeCloudinary, borrarSubidos, urlFirmada, aArchivosParaGuardar } = require('../utils/archivosCloudinary');
 
 const router = express.Router();
 
@@ -63,39 +63,6 @@ async function puedeGestionarAnuncio(req, anuncio) {
 }
 
 // ---------- Archivos adjuntos ----------
-
-// Borra un archivo de Cloudinary (ignora errores: no debe impedir la operación principal)
-async function borrarDeCloudinary(ruta, mime) {
-  if (!ruta) return;
-  await cloudinary.uploader.destroy(ruta, { resource_type: tipoRecurso(mime), type: 'authenticated' }).catch(() => {});
-}
-
-async function borrarSubidos(archivos) {
-  for (const f of archivos || []) await borrarDeCloudinary(f.filename, f.mimetype);
-}
-
-function urlFirmada(ruta, mime) {
-  return cloudinary.url(ruta, {
-    resource_type: tipoRecurso(mime),
-    type: 'authenticated',
-    sign_url: true,
-    secure: true
-  });
-}
-
-// Multer entrega los nombres en latin1; se restauran los acentos y la ñ.
-function nombreOriginal(nombre) {
-  const decodificado = Buffer.from(nombre, 'latin1').toString('utf8');
-  return decodificado.includes('�') ? nombre : decodificado;
-}
-
-function aArchivosParaGuardar(files) {
-  return (files || []).map(f => ({
-    nombre: nombreOriginal(f.originalname).slice(0, 255),
-    ruta: f.filename,
-    mime: f.mimetype
-  }));
-}
 
 // Sube los archivos (campo "archivos", máx. 5) antes de leer el resto del formulario.
 function subirArchivos(req, res, siguiente) {
