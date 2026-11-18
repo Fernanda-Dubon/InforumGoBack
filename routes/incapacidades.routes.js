@@ -163,10 +163,13 @@ router.post('/', verificarToken, requierePermiso('incapacidades.crear'), (req, r
     try {
       const { tipoIncapacidad, numeroIncapacidad, fechaInicio, fechaFin, diagnostico } = req.body;
 
-      if (!tipoIncapacidad || !numeroIncapacidad || !fechaInicio || !fechaFin || !diagnostico) {
+      if (!tipoIncapacidad || !fechaInicio || !fechaFin || !diagnostico) {
         if (req.file) await eliminarEvidencia(req.file.filename);
-        return res.status(400).json({ mensaje: 'Todos los campos son obligatorios' });
+        return res.status(400).json({ mensaje: 'Todos los campos son obligatorios, excepto el N.º de incapacidad' });
       }
+
+      // El N.º de incapacidad es opcional. Sin número se guarda vacío ('') porque la columna no admite NULL.
+      const numero = (numeroIncapacidad || '').trim();
 
       if (!TIPOS_VALIDOS.includes(tipoIncapacidad)) {
         if (req.file) await eliminarEvidencia(req.file.filename);
@@ -193,7 +196,7 @@ router.post('/', verificarToken, requierePermiso('incapacidades.crear'), (req, r
         return res.status(403).json({ mensaje: 'Tu usuario no tiene un empleado vinculado' });
       }
 
-      const duplicado = await incapacidadModel.buscarPorNumeroYEmpleado(empleado.id, numeroIncapacidad.trim());
+      const duplicado = numero ? await incapacidadModel.buscarPorNumeroYEmpleado(empleado.id, numero) : null;
       if (duplicado) {
         await eliminarEvidencia(req.file.filename);
         return res.status(409).json({ mensaje: 'Ya tienes una incapacidad registrada con este número' });
@@ -210,7 +213,7 @@ router.post('/', verificarToken, requierePermiso('incapacidades.crear'), (req, r
       const id = await incapacidadModel.crear({
         empleadoId: empleado.id,
         tipoIncapacidad,
-        numeroIncapacidad: numeroIncapacidad.trim(),
+        numeroIncapacidad: numero,
         fechaInicio,
         fechaFin,
         diagnostico: diagnostico.trim(),
@@ -229,7 +232,7 @@ router.post('/', verificarToken, requierePermiso('incapacidades.crear'), (req, r
         `Nueva incapacidad registrada — ${empleado.nombre_completo}`,
         `<p><strong>${empleado.nombre_completo}</strong> (${empleado.departamento_nombre} / ${empleado.puesto_nombre}) registró una incapacidad.</p>
          <p><strong>Tipo:</strong> ${tipoIncapacidad}</p>
-         <p><strong>N.º de incapacidad:</strong> ${numeroIncapacidad}</p>
+         ${numero ? `<p><strong>N.º de incapacidad:</strong> ${numero}</p>` : ''}
          <p><strong>Del:</strong> ${fechaInicio} <strong>al:</strong> ${fechaFin}</p>
          <p><strong>Diagnóstico:</strong> ${diagnostico}</p>
          <p>Ingresa a InforumGo para revisar la evidencia adjunta.</p>`
@@ -291,7 +294,7 @@ router.put(
           [correoEmpleado],
           `Tu incapacidad fue ${estado}`,
           `<p>Hola ${incapacidad.nombre_completo},</p>
-           <p>Tu incapacidad N.º <strong>${incapacidad.numero_incapacidad}</strong> del <strong>${incapacidad.fecha_inicio}</strong> al <strong>${incapacidad.fecha_fin}</strong>
+           <p>Tu incapacidad ${incapacidad.numero_incapacidad ? `N.º <strong>${incapacidad.numero_incapacidad}</strong> ` : ''}del <strong>${incapacidad.fecha_inicio}</strong> al <strong>${incapacidad.fecha_fin}</strong>
            fue <strong style="color:${colorEstado}">${estado}</strong>.</p>
            ${comentario ? `<p><strong>Comentario:</strong> ${comentario}</p>` : ''}
            <p>Ingresa a InforumGo para más detalles.</p>`
@@ -315,10 +318,13 @@ router.put('/:id', verificarToken, requierePermiso('incapacidades.editar'), (req
     try {
       const { tipoIncapacidad, numeroIncapacidad, fechaInicio, fechaFin, diagnostico } = req.body;
 
-      if (!tipoIncapacidad || !numeroIncapacidad || !fechaInicio || !fechaFin || !diagnostico) {
+      if (!tipoIncapacidad || !fechaInicio || !fechaFin || !diagnostico) {
         if (req.file) await eliminarEvidencia(req.file.filename);
-        return res.status(400).json({ mensaje: 'Todos los campos son obligatorios' });
+        return res.status(400).json({ mensaje: 'Todos los campos son obligatorios, excepto el N.º de incapacidad' });
       }
+
+      // El N.º de incapacidad es opcional. Sin número se guarda vacío ('') porque la columna no admite NULL.
+      const numero = (numeroIncapacidad || '').trim();
 
       if (!TIPOS_VALIDOS.includes(tipoIncapacidad)) {
         if (req.file) await eliminarEvidencia(req.file.filename);
@@ -352,7 +358,7 @@ router.put('/:id', verificarToken, requierePermiso('incapacidades.editar'), (req
         return res.status(403).json({ mensaje: 'Solo puedes editar tus propias incapacidades' });
       }
 
-      const duplicado = await incapacidadModel.buscarPorNumeroYEmpleado(empleado.id, numeroIncapacidad.trim(), req.params.id);
+      const duplicado = numero ? await incapacidadModel.buscarPorNumeroYEmpleado(empleado.id, numero, req.params.id) : null;
       if (duplicado) {
         if (req.file) await eliminarEvidencia(req.file.filename);
         return res.status(409).json({ mensaje: 'Ya tienes una incapacidad registrada con este número' });
@@ -381,7 +387,7 @@ router.put('/:id', verificarToken, requierePermiso('incapacidades.editar'), (req
 
       await incapacidadModel.actualizar(req.params.id, {
         tipoIncapacidad,
-        numeroIncapacidad: numeroIncapacidad.trim(),
+        numeroIncapacidad: numero,
         fechaInicio,
         fechaFin,
         diagnostico: diagnostico.trim(),
@@ -435,7 +441,7 @@ router.delete('/:id', verificarToken, requierePermiso('incapacidades.eliminar'),
           [correoEmpleado],
           'Tu incapacidad fue eliminada',
           `<p>Hola ${incapacidad.nombre_completo},</p>
-           <p>Tu incapacidad N.º <strong>${incapacidad.numero_incapacidad}</strong> del <strong>${incapacidad.fecha_inicio}</strong> al <strong>${incapacidad.fecha_fin}</strong> fue eliminada.</p>
+           <p>Tu incapacidad ${incapacidad.numero_incapacidad ? `N.º <strong>${incapacidad.numero_incapacidad}</strong> ` : ''}del <strong>${incapacidad.fecha_inicio}</strong> al <strong>${incapacidad.fecha_fin}</strong> fue eliminada.</p>
            <p>Si tienes dudas sobre esto, contacta a RRHH.</p>`
         );
       }
