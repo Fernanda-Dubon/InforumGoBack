@@ -37,6 +37,26 @@ async function clientesYaRecibieronPlantilla(plantillaId) {
   return rows.map(r => r.cliente_id);
 }
 
+// Clientes a quienes YA se les envió una plantilla (estado = 'Enviado'), uno por cliente y plantilla:
+// con la fecha del último envío y cuántas veces se le envió. Sin plantillaId trae todas las plantillas.
+async function listarClientesEnviados(plantillaId) {
+  const filtro = plantillaId ? 'AND p.id = ?' : '';
+  const [rows] = await pool.query(
+    `SELECT p.id AS plantilla_id, p.nombre AS plantilla_nombre,
+            c.id AS cliente_id, c.nombre_empresa, c.nombre_contacto, c.correo,
+            MAX(d.enviado_en) AS ultimo_envio, COUNT(*) AS veces
+     FROM envios_correo_destinatarios d
+     JOIN envios_correo e ON e.id = d.envio_id
+     JOIN plantillas_correo p ON p.id = e.plantilla_id
+     JOIN clientes c ON c.id = d.cliente_id
+     WHERE d.estado = 'Enviado' ${filtro}
+     GROUP BY p.id, p.nombre, c.id, c.nombre_empresa, c.nombre_contacto, c.correo
+     ORDER BY p.nombre, c.nombre_empresa`,
+    plantillaId ? [plantillaId] : []
+  );
+  return rows;
+}
+
 async function listarTodos() {
   const [rows] = await pool.query(
     `SELECT e.*, p.nombre AS plantilla_nombre, u.nombre AS creado_por_nombre,
@@ -116,6 +136,7 @@ module.exports = {
   crear,
   agregarDestinatarios,
   clientesYaRecibieronPlantilla,
+  listarClientesEnviados,
   listarTodos,
   buscarPorId,
   listarProgramadosParaEnviar,

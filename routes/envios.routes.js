@@ -18,6 +18,21 @@ router.get('/', verificarToken, requierePermiso('envios.ver'), async (req, res) 
   }
 });
 
+// GET /api/envios/clientes-enviados?plantillaId=  -> a quién ya se le envió la plantilla (todas si no se indica).
+// Va antes de "/:id" para que Express no la tome como un id.
+router.get('/clientes-enviados', verificarToken, requierePermiso('envios.ver'), async (req, res) => {
+  try {
+    const plantillaId = req.query.plantillaId ? Number(req.query.plantillaId) : null;
+    if (req.query.plantillaId && !Number.isInteger(plantillaId)) {
+      return res.status(400).json({ mensaje: 'La plantilla indicada no es válida' });
+    }
+    res.json(await envioModel.listarClientesEnviados(plantillaId));
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ mensaje: 'Error al obtener el listado de envíos realizados' });
+  }
+});
+
 // GET /api/envios/:id
 router.get('/:id', verificarToken, requierePermiso('envios.ver'), async (req, res) => {
   try {
