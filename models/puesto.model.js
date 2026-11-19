@@ -2,7 +2,7 @@ const pool = require('../db');
 
 async function listarTodos() {
   const [rows] = await pool.query(
-    `SELECT p.id, p.nombre, p.descripcion, p.creado_en,
+    `SELECT p.id, p.nombre, p.creado_en,
             p.departamento_id, d.nombre AS departamento_nombre
      FROM puestos p
      JOIN departamentos d ON d.id = p.departamento_id
@@ -13,7 +13,7 @@ async function listarTodos() {
 
 async function listarPorDepartamento(departamentoId) {
   const [rows] = await pool.query(
-    'SELECT id, nombre, descripcion, departamento_id FROM puestos WHERE departamento_id = ? ORDER BY nombre',
+    'SELECT id, nombre, departamento_id FROM puestos WHERE departamento_id = ? ORDER BY nombre',
     [departamentoId]
   );
   return rows;
@@ -21,7 +21,7 @@ async function listarPorDepartamento(departamentoId) {
 
 async function buscarPorId(id) {
   const [rows] = await pool.query(
-    `SELECT p.id, p.nombre, p.descripcion, p.perfil, p.creado_en,
+    `SELECT p.id, p.nombre, p.perfil, p.creado_en,
             p.departamento_id, d.nombre AS departamento_nombre
      FROM puestos p
      JOIN departamentos d ON d.id = p.departamento_id
@@ -39,18 +39,18 @@ async function buscarPorNombreYDepartamento(nombre, departamentoId) {
   return rows[0];
 }
 
-async function crear(nombre, descripcion, departamentoId, perfil) {
+async function crear(nombre, departamentoId, perfil) {
   const [result] = await pool.query(
-    'INSERT INTO puestos (nombre, descripcion, perfil, departamento_id) VALUES (?, ?, ?, ?)',
-    [nombre, descripcion || null, perfil || null, departamentoId]
+    'INSERT INTO puestos (nombre, perfil, departamento_id) VALUES (?, ?, ?)',
+    [nombre, perfil || null, departamentoId]
   );
   return result.insertId;
 }
 
-async function actualizar(id, nombre, descripcion, departamentoId, perfil) {
+async function actualizar(id, nombre, departamentoId, perfil) {
   await pool.query(
-    'UPDATE puestos SET nombre = ?, descripcion = ?, perfil = ?, departamento_id = ? WHERE id = ?',
-    [nombre, descripcion || null, perfil || null, departamentoId, id]
+    'UPDATE puestos SET nombre = ?, perfil = ?, departamento_id = ? WHERE id = ?',
+    [nombre, perfil || null, departamentoId, id]
   );
 }
 
