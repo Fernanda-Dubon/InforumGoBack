@@ -9,7 +9,8 @@ const ExcelJS = require('exceljs');
 
 const router = express.Router();
 
-const CAMPOS_OBLIGATORIOS = ['nombreEmpresa', 'nombreContacto'];
+const CAMPOS_OBLIGATORIOS = ['nombreEmpresa', 'rubroId', 'nombreContacto', 'correo'];
+const NOMBRES_CAMPOS = { nombreEmpresa: 'Nombre de la Empresa', rubroId: 'Rubro', nombreContacto: 'Nombre de Contacto', correo: 'Correo' };
 
 function validarCamposObligatorios(body) {
   for (const campo of CAMPOS_OBLIGATORIOS) {
@@ -131,7 +132,7 @@ router.post('/', verificarToken, requierePermiso('clientes.crear'), async (req, 
   try {
     const campoFaltante = validarCamposObligatorios(req.body);
     if (campoFaltante) {
-      return res.status(400).json({ mensaje: `El campo "${campoFaltante}" es obligatorio` });
+      return res.status(400).json({ mensaje: `El campo "${NOMBRES_CAMPOS[campoFaltante] || campoFaltante}" es obligatorio` });
     }
 
     if (!esTelefonoValido(req.body.telefono)) {
@@ -139,6 +140,9 @@ router.post('/', verificarToken, requierePermiso('clientes.crear'), async (req, 
     }
     if (!esCorreoValido(req.body.correo)) {
       return res.status(400).json({ mensaje: 'El correo electrónico no es válido' });
+    }
+    if (!(await sectorModel.buscarPorId(req.body.rubroId))) {
+      return res.status(404).json({ mensaje: 'El rubro seleccionado no existe' });
     }
 
     const id = await clienteModel.crear(req.body);
@@ -175,9 +179,10 @@ router.post('/importar', verificarToken, requierePermiso('clientes.crear'), (req
           const nombreEmpresa = String(fila['Nombre de la Empresa'] || '').trim();
           const nombreContacto = String(fila['Nombre de Contacto'] || '').trim();
           const rubroNombre = String(fila['Rubro'] || '').trim();
+          const correoFila = String(fila['Correo'] || '').trim();
 
-          if (!nombreEmpresa || !nombreContacto) {
-            errores.push({ fila: numeroFila, mensaje: 'Faltan campos obligatorios en esta fila (Nombre de la Empresa y Nombre de Contacto)' });
+          if (!nombreEmpresa || !rubroNombre || !nombreContacto || !correoFila) {
+            errores.push({ fila: numeroFila, mensaje: 'Faltan campos obligatorios en esta fila (Nombre de la Empresa, Rubro, Nombre de Contacto y Correo)' });
             continue;
           }
 
@@ -187,30 +192,26 @@ router.post('/importar', verificarToken, requierePermiso('clientes.crear'), (req
             continue;
           }
 
-          const correoFila = String(fila['Correo'] || '').trim();
           if (!esCorreoValido(correoFila)) {
             errores.push({ fila: numeroFila, mensaje: 'El correo electrónico no es válido' });
             continue;
           }
 
-          let rubroId = null;
-          if (rubroNombre) {
-            const sector = await sectorModel.buscarPorNombre(rubroNombre);
-            if (!sector) {
-              errores.push({ fila: numeroFila, mensaje: `El sector "${rubroNombre}" no existe` });
-              continue;
-            }
-            rubroId = sector.id;
+          const sector = await sectorModel.buscarPorNombre(rubroNombre);
+          if (!sector) {
+            errores.push({ fila: numeroFila, mensaje: `El sector "${rubroNombre}" no existe` });
+            continue;
           }
+          const rubroId = sector.id;
 
           await clienteModel.crear({
             nombreEmpresa,
-            rubroId: rubroId || undefined,
+            rubroId,
             direccion: String(fila['Dirección'] || '').trim() || undefined,
             nombreContacto,
             cargoContacto: String(fila['Cargo del Contacto'] || '').trim() || undefined,
             telefono: telefonoFila || undefined,
-            correo: correoFila || undefined,
+            correo: correoFila,
             productoOfrecido: String(fila['Producto Ofrecido'] || '').trim() || undefined
           });
 
@@ -239,7 +240,7 @@ router.put('/:id', verificarToken, requierePermiso('clientes.editar'), async (re
   try {
     const campoFaltante = validarCamposObligatorios(req.body);
     if (campoFaltante) {
-      return res.status(400).json({ mensaje: `El campo "${campoFaltante}" es obligatorio` });
+      return res.status(400).json({ mensaje: `El campo "${NOMBRES_CAMPOS[campoFaltante] || campoFaltante}" es obligatorio` });
     }
 
     if (!esTelefonoValido(req.body.telefono)) {
@@ -247,6 +248,9 @@ router.put('/:id', verificarToken, requierePermiso('clientes.editar'), async (re
     }
     if (!esCorreoValido(req.body.correo)) {
       return res.status(400).json({ mensaje: 'El correo electrónico no es válido' });
+    }
+    if (!(await sectorModel.buscarPorId(req.body.rubroId))) {
+      return res.status(404).json({ mensaje: 'El rubro seleccionado no existe' });
     }
 
     if (!(await clienteModel.buscarPorId(req.params.id))) {
