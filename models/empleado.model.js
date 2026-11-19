@@ -6,7 +6,7 @@ async function listarTodos() {
             e.fecha_nacimiento, e.genero, e.estado_civil, e.fecha_ingreso,
             e.direccion, e.activo, e.creado_en,
             e.departamento_id, d.nombre AS departamento_nombre,
-            e.puesto_id, p.nombre AS puesto_nombre
+            e.puesto_id, p.nombre AS puesto_nombre, e.tipo_empleado
      FROM empleados e
      JOIN departamentos d ON d.id = e.departamento_id
      JOIN puestos p ON p.id = e.puesto_id
@@ -20,8 +20,8 @@ async function buscarPorId(id) {
     `SELECT e.id, e.codigo, e.nombre_completo, e.identidad, e.correo, e.telefono,
             e.fecha_nacimiento, e.genero, e.estado_civil, e.fecha_ingreso,
             e.direccion, e.activo, e.creado_en,
-            e.departamento_id, d.nombre AS departamento_nombre, d.dias_vacaciones_fijos,
-            e.puesto_id, p.nombre AS puesto_nombre, p.perfil AS puesto_perfil
+            e.departamento_id, d.nombre AS departamento_nombre,
+            e.puesto_id, p.nombre AS puesto_nombre, p.perfil AS puesto_perfil, e.tipo_empleado
      FROM empleados e
      JOIN departamentos d ON d.id = e.departamento_id
      JOIN puestos p ON p.id = e.puesto_id
@@ -62,12 +62,12 @@ async function crear(datos) {
   const [result] = await pool.query(
     `INSERT INTO empleados
       (codigo, nombre_completo, identidad, correo, telefono, fecha_nacimiento,
-       genero, estado_civil, departamento_id, puesto_id, fecha_ingreso, direccion, activo)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
+       genero, estado_civil, departamento_id, puesto_id, tipo_empleado, fecha_ingreso, direccion, activo)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
     [
       datos.codigo, datos.nombreCompleto, datos.identidad, datos.correo || null, datos.telefono || null,
       datos.fechaNacimiento || null, datos.genero, datos.estadoCivil,
-      datos.departamentoId, datos.puestoId, datos.fechaIngreso, datos.direccion || null
+      datos.departamentoId, datos.puestoId, datos.tipoEmpleado, datos.fechaIngreso, datos.direccion || null
     ]
   );
   return result.insertId;
@@ -78,12 +78,12 @@ async function actualizar(id, datos) {
     `UPDATE empleados SET
       codigo = ?, nombre_completo = ?, identidad = ?, correo = ?, telefono = ?,
       fecha_nacimiento = ?, genero = ?, estado_civil = ?, departamento_id = ?,
-      puesto_id = ?, fecha_ingreso = ?, direccion = ?
+      puesto_id = ?, tipo_empleado = ?, fecha_ingreso = ?, direccion = ?
      WHERE id = ?`,
     [
       datos.codigo, datos.nombreCompleto, datos.identidad, datos.correo || null, datos.telefono || null,
       datos.fechaNacimiento || null, datos.genero, datos.estadoCivil,
-      datos.departamentoId, datos.puestoId, datos.fechaIngreso, datos.direccion || null,
+      datos.departamentoId, datos.puestoId, datos.tipoEmpleado, datos.fechaIngreso, datos.direccion || null,
       id
     ]
   );

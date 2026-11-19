@@ -4,13 +4,13 @@ const empleadoModel = require('./empleado.model');
 
 //Extrae el saldo de días disponibles de vacaciones
 async function saldoVacaciones(empleadoId) {
-  const empleado = await empleadoModel.buscarPorId(empleadoId); //trae el empleado con fecha ingreso y días fijos
+  const empleado = await empleadoModel.buscarPorId(empleadoId); //trae el empleado con fecha ingreso y tipo de empleado
   if (!empleado) return null;
 
   const saldo = await vacacionModel.obtenerSaldoEmpleado( //Calculo de días
     empleado.id,
     empleado.fecha_ingreso,
-    empleado.dias_vacaciones_fijos
+    empleado.tipo_empleado
   );
   return saldo.diasDisponibles;
 }

@@ -14,7 +14,7 @@ async function crear(datos) {
 async function listarTodas() {
   const [rows] = await pool.query(
     `SELECT v.*, e.nombre_completo, e.codigo, e.fecha_ingreso, d.nombre AS departamento_nombre,
-            d.id AS departamento_id, d.dias_vacaciones_fijos, p.nombre AS puesto_nombre, ur.nombre AS revisado_por_nombre
+            d.id AS departamento_id, e.tipo_empleado, p.nombre AS puesto_nombre, ur.nombre AS revisado_por_nombre
      FROM solicitudes_vacaciones v
      JOIN empleados e ON e.id = v.empleado_id
      JOIN departamentos d ON d.id = e.departamento_id
@@ -29,7 +29,7 @@ async function listarPorDepartamentos(departamentoIds) {
   if (!departamentoIds || departamentoIds.length === 0) return [];
   const [rows] = await pool.query(
     `SELECT v.*, e.nombre_completo, e.codigo, e.fecha_ingreso, d.nombre AS departamento_nombre,
-            d.id AS departamento_id, d.dias_vacaciones_fijos, p.nombre AS puesto_nombre, ur.nombre AS revisado_por_nombre
+            d.id AS departamento_id, e.tipo_empleado, p.nombre AS puesto_nombre, ur.nombre AS revisado_por_nombre
      FROM solicitudes_vacaciones v
      JOIN empleados e ON e.id = v.empleado_id
      JOIN departamentos d ON d.id = e.departamento_id
@@ -44,7 +44,7 @@ async function listarPorDepartamentos(departamentoIds) {
 
 async function listarPorEmpleado(empleadoId) {
   const [rows] = await pool.query(
-    `SELECT v.*, e.nombre_completo, e.codigo, e.fecha_ingreso, d.nombre AS departamento_nombre, d.dias_vacaciones_fijos, p.nombre AS puesto_nombre,
+    `SELECT v.*, e.nombre_completo, e.codigo, e.fecha_ingreso, d.nombre AS departamento_nombre, e.tipo_empleado, p.nombre AS puesto_nombre,
             ur.nombre AS revisado_por_nombre
      FROM solicitudes_vacaciones v
      JOIN empleados e ON e.id = v.empleado_id
@@ -61,7 +61,7 @@ async function listarPorEmpleado(empleadoId) {
 async function buscarPorId(id) {
   const [rows] = await pool.query(
     `SELECT v.*, e.nombre_completo, e.codigo, e.departamento_id, e.fecha_ingreso,
-            d.nombre AS departamento_nombre, d.dias_vacaciones_fijos, p.nombre AS puesto_nombre, ur.nombre AS revisado_por_nombre
+            d.nombre AS departamento_nombre, e.tipo_empleado, p.nombre AS puesto_nombre, ur.nombre AS revisado_por_nombre
      FROM solicitudes_vacaciones v
      JOIN empleados e ON e.id = v.empleado_id
      JOIN departamentos d ON d.id = e.departamento_id
@@ -87,11 +87,11 @@ async function diasTomadosPeriodoActual(empleadoId, fechaDesde) {
 }
 
 // Arma el saldo completo de un empleado: necesita su fecha_ingreso y el
-// monto fijo de vacaciones de su departamento (null si usa la tabla normal).
-async function obtenerSaldoEmpleado(empleadoId, fechaIngreso, diasFijosDepartamento) {
+// tipo de empleado ('planilla' usa la tabla por antigüedad, 'servicio' tiene 15 días fijos).
+async function obtenerSaldoEmpleado(empleadoId, fechaIngreso, tipoEmpleado) {
   const ultimoAniv = fechaUltimoAniversario(fechaIngreso).toISOString().substring(0, 10);
   const diasTomados = await diasTomadosPeriodoActual(empleadoId, ultimoAniv);
-  return calcularSaldo(fechaIngreso, diasTomados, diasFijosDepartamento);
+  return calcularSaldo(fechaIngreso, diasTomados, tipoEmpleado);
 }
 
 async function actualizarEstado(id, estado, revisadoPorUsuarioId, comentario) {
@@ -154,7 +154,7 @@ async function obtenerCorreosRRHH() {
 async function listarActivosParaAniversario() {
   const [rows] = await pool.query(
     `SELECT e.id, e.nombre_completo, e.fecha_ingreso, e.ultimo_aviso_aniversario,
-            e.departamento_id, d.nombre AS departamento_nombre, d.dias_vacaciones_fijos
+            e.departamento_id, d.nombre AS departamento_nombre, e.tipo_empleado
      FROM empleados e
      JOIN departamentos d ON d.id = e.departamento_id
      WHERE e.activo = 1`

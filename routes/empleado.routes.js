@@ -7,12 +7,13 @@ const puestoModel = require('../models/puesto.model');
 const multer = require('multer');
 const XLSX = require('xlsx');
 const ExcelJS = require('exceljs');
+const { TIPOS_EMPLEADO } = require('../utils/vacaciones.util');
 
 const router = express.Router();
 
 const CAMPOS_OBLIGATORIOS = [
   'nombreCompleto', 'identidad', 'genero', 'estadoCivil',
-  'departamentoId', 'puestoId', 'fechaIngreso'
+  'departamentoId', 'puestoId', 'tipoEmpleado', 'fechaIngreso'
 ];
 
 function validarCamposObligatorios(body) {
@@ -70,6 +71,14 @@ const uploadExcel = multer({
 });
 
 const GENEROS_VALIDOS = ['Masculino', 'Femenino'];
+const MSG_TIPO_EMPLEADO = 'El tipo de empleado debe ser "planilla" o "servicio"';
+
+// Acepta "Planilla" / "Servicio" (como se escribe en el Excel) y lo devuelve en minúsculas; null si no es válido
+function normalizarTipoEmpleado(valor) {
+  const t = String(valor || '').trim().toLowerCase();
+  return TIPOS_EMPLEADO.includes(t) ? t : null;
+}
+
 const ESTADOS_VALIDOS = ['Soltero', 'Casado', 'Divorciado', 'Viudo', 'Unión libre'];
 
 function convertirFecha(valor) {
@@ -123,7 +132,8 @@ router.get('/plantilla-importacion', verificarToken, requierePermiso('empleados.
       { header: 'Departamento', key: 'departamento', width: 22 },
       { header: 'Puesto', key: 'puesto', width: 22 },
       { header: 'Fecha de Ingreso', key: 'fechaIngreso', width: 16 },
-      { header: 'Dirección', key: 'direccion', width: 30 }
+      { header: 'Dirección', key: 'direccion', width: 30 },
+      { header: 'Tipo de Empleado', key: 'tipoEmpleado', width: 18 }
     ];
 
     const filaEncabezado = ws.getRow(1);
@@ -141,6 +151,7 @@ router.get('/plantilla-importacion', verificarToken, requierePermiso('empleados.
     // Notas con el formato requerido (se ven al pasar el cursor sobre el encabezado)
     ws.getCell('B1').note = 'Formato: 1111-2222-33333\n(4, 4 y 5 dígitos separados por guiones)';
     ws.getCell('D1').note = 'Formato: +504 9999-8888\n(opcional; con +504, un espacio y un guion)';
+    ws.getCell('L1').note = 'Planilla: vacaciones según el Código del Trabajo.\nServicio: 15 días de vacaciones.';
 
     for (let fila = 2; fila <= 200; fila++) {
       ws.getCell(`F${fila}`).dataValidation = {
@@ -151,6 +162,9 @@ router.get('/plantilla-importacion', verificarToken, requierePermiso('empleados.
       };
       ws.getCell(`H${fila}`).dataValidation = {
         type: 'list', allowBlank: true, formulae: [`"${nombresDepartamentos}"`]
+      };
+      ws.getCell(`L${fila}`).dataValidation = {
+        type: 'list', allowBlank: true, formulae: ['"Planilla,Servicio"']
       };
     }
 
@@ -195,6 +209,11 @@ router.post('/', verificarToken, requierePermiso('empleados.crear'), async (req,
       return res.status(400).json({ mensaje: 'El correo electrónico no es válido' });
     }
 
+    const tipoEmpleado = normalizarTipoEmpleado(req.body.tipoEmpleado);
+    if (!tipoEmpleado) {
+      return res.status(400).json({ mensaje: MSG_TIPO_EMPLEADO });
+    }
+
     const identidadExistente = await empleadoModel.buscarPorIdentidad(req.body.identidad);
     if (identidadExistente) {
       return res.status(409).json({ mensaje: 'Ya existe un empleado con esa identidad' });
@@ -214,7 +233,7 @@ router.post('/', verificarToken, requierePermiso('empleados.crear'), async (req,
     }
 
     const codigo = await empleadoModel.siguienteCodigo();
-    const id = await empleadoModel.crear({ ...req.body, codigo });
+    const id = await empleadoModel.crear({ ...req.body, tipoEmpleado, codigo });
 
     res.status(201).json({ id, codigo, mensaje: 'Empleado creado correctamente' });
   } catch (err) {
@@ -256,6 +275,7 @@ router.post('/importar', verificarToken, requierePermiso('empleados.crear'), (re
           const departamentoNombre = String(fila['Departamento'] || '').trim();
           const puestoNombre = String(fila['Puesto'] || '').trim();
           const fechaIngreso = convertirFecha(fila['Fecha de Ingreso']);
+          const tipoEmpleado = normalizarTipoEmpleado(fila['Tipo de Empleado']);
 
           if (!nombreCompleto || !identidad || !genero || !estadoCivil || !departamentoNombre || !puestoNombre || !fechaIngreso) {
             errores.push({ fila: numeroFila, mensaje: 'Faltan campos obligatorios en esta fila' });
@@ -286,6 +306,11 @@ router.post('/importar', verificarToken, requierePermiso('empleados.crear'), (re
 
           if (!ESTADOS_VALIDOS.includes(estadoCivil)) {
             errores.push({ fila: numeroFila, mensaje: `El estado civil "${estadoCivil}" no es válido` });
+            continue;
+          }
+
+          if (!tipoEmpleado) {
+            errores.push({ fila: numeroFila, mensaje: 'El tipo de empleado es obligatorio y debe ser "Planilla" o "Servicio"' });
             continue;
           }
 
@@ -320,6 +345,7 @@ router.post('/importar', verificarToken, requierePermiso('empleados.crear'), (re
             estadoCivil,
             departamentoId: departamento.id,
             puestoId: puesto.id,
+            tipoEmpleado,
             fechaIngreso,
             direccion: String(fila['Dirección'] || '').trim() || null
           });
@@ -362,6 +388,11 @@ router.put('/:id', verificarToken, requierePermiso('empleados.editar'), async (r
       return res.status(400).json({ mensaje: 'El correo electrónico no es válido' });
     }
 
+    const tipoEmpleado = normalizarTipoEmpleado(req.body.tipoEmpleado);
+    if (!tipoEmpleado) {
+      return res.status(400).json({ mensaje: MSG_TIPO_EMPLEADO });
+    }
+
     const departamento = await departamentoModel.buscarPorId(req.body.departamentoId);
     if (!departamento) {
       return res.status(404).json({ mensaje: 'El departamento seleccionado no existe' });
@@ -379,7 +410,7 @@ router.put('/:id', verificarToken, requierePermiso('empleados.editar'), async (r
       return res.status(404).json({ mensaje: 'Empleado no encontrado' });
     }
 
-    await empleadoModel.actualizar(req.params.id, req.body);
+    await empleadoModel.actualizar(req.params.id, { ...req.body, tipoEmpleado });
     res.json({ mensaje: 'Empleado actualizado correctamente' });
   } catch (err) {
     if (err.code === 'ER_DUP_ENTRY') {

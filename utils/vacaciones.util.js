@@ -8,9 +8,17 @@
 //   3 años -> 15 días
 //   4 años en adelante -> 20 días cada uno
 //
-// Excepción: departamentos con "dias_vacaciones_fijos" en la base de datos
-// (ej. Consultoría = 15) usan siempre ese número fijo en vez de la tabla
-// por antigüedad, también sin acumular.
+// Excepción: los empleados de tipo "servicio" (campo tipo_empleado del empleado)
+// tienen siempre 15 días fijos en vez de la tabla por antigüedad, también sin
+// acumular. Los de tipo "planilla" usan la tabla del Código del Trabajo.
+
+const TIPOS_EMPLEADO = ['planilla', 'servicio'];
+const DIAS_VACACIONES_SERVICIO = 15;
+
+// Días fijos según el tipo de empleado (null = usa la tabla por antigüedad)
+function diasFijosDeTipo(tipoEmpleado) {
+  return tipoEmpleado === 'servicio' ? DIAS_VACACIONES_SERVICIO : null;
+}
 
 //Tabla de antiguedad
 function diasPorAniversario(numeroAniversario) {
@@ -57,20 +65,22 @@ function proximoAniversario(fechaIngreso, fechaReferencia = new Date()) {
 }
 
 // Días de vacaciones que corresponden en el período VIGENTE 
-function diasCorrespondientesPeriodoActual(fechaIngreso, diasFijosDepartamento, fechaReferencia = new Date()) {
+function diasCorrespondientesPeriodoActual(fechaIngreso, tipoEmpleado, fechaReferencia = new Date()) {
+  const diasFijos = diasFijosDeTipo(tipoEmpleado);
   const aniversarios = aniversariosCompletos(fechaIngreso, fechaReferencia);
   if (aniversarios < 1) return 0; //Sin derecho
-  if (diasFijosDepartamento != null) return diasFijosDepartamento; //Consultoría 15
+  if (diasFijos != null) return diasFijos; //Servicio: 15 fijos
   return diasPorAniversario(aniversarios);
 }
 
 // Resumen completo del saldo de vacaciones de un empleado.
-function calcularSaldo(fechaIngreso, diasTomadosPeriodoActual, diasFijosDepartamento, fechaReferencia = new Date()) {
+function calcularSaldo(fechaIngreso, diasTomadosPeriodoActual, tipoEmpleado, fechaReferencia = new Date()) {
+  const diasFijos = diasFijosDeTipo(tipoEmpleado);
   const aniversarios = aniversariosCompletos(fechaIngreso, fechaReferencia);
-  const diasCorrespondientes = diasCorrespondientesPeriodoActual(fechaIngreso, diasFijosDepartamento, fechaReferencia); 
+  const diasCorrespondientes = diasCorrespondientesPeriodoActual(fechaIngreso, tipoEmpleado, fechaReferencia); 
   const diasDisponibles = Math.max(0, diasCorrespondientes - diasTomadosPeriodoActual); //Nunca son menor que 0
   const fechaProximoAniv = proximoAniversario(fechaIngreso, fechaReferencia);
-  const diasQueGanaraProximoAniversario = diasFijosDepartamento != null ? diasFijosDepartamento: diasPorAniversario(aniversarios + 1); //proximo aniversario
+  const diasQueGanaraProximoAniversario = diasFijos != null ? diasFijos : diasPorAniversario(aniversarios + 1); //proximo aniversario
 
   return {
     aniversariosCumplidos: aniversarios,
@@ -87,6 +97,9 @@ function calcularSaldo(fechaIngreso, diasTomadosPeriodoActual, diasFijosDepartam
 }
 
 module.exports = {
+  TIPOS_EMPLEADO,
+  DIAS_VACACIONES_SERVICIO,
+  diasFijosDeTipo,
   diasPorAniversario,
   aniversariosCompletos,
   fechaUltimoAniversario,
