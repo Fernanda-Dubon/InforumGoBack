@@ -6,6 +6,17 @@ const departamentoModel = require('../models/departamento.model');
 
 const router = express.Router();
 
+const PERFIL_MAX = 5000;
+
+// El perfil del puesto es opcional (texto libre). Devuelve { error } o { perfil } (texto limpio o null).
+function validarPerfil(perfil) {
+  if (perfil === undefined || perfil === null) return { perfil: null };
+  if (typeof perfil !== 'string') return { error: 'El perfil del puesto no es válido' };
+  const texto = perfil.trim();
+  if (texto.length > PERFIL_MAX) return { error: `El perfil del puesto no puede superar los ${PERFIL_MAX} caracteres` };
+  return { perfil: texto || null };
+}
+
 router.get('/', verificarToken, requierePermiso('puestos.ver'), async (req, res) => {
   try {
     const { departamentoId } = req.query;
@@ -32,9 +43,14 @@ router.get('/:id', verificarToken, requierePermiso('puestos.ver'), async (req, r
 
 router.post('/', verificarToken, requierePermiso('puestos.crear'), async (req, res) => {
   try {
-    const { nombre, descripcion, departamentoId } = req.body;
+    const { nombre, descripcion, departamentoId, perfil } = req.body;
     if (!nombre || !nombre.trim() || !departamentoId) {
       return res.status(400).json({ mensaje: 'Nombre y departamento son obligatorios' });
+    }
+
+    const validacionPerfil = validarPerfil(perfil);
+    if (validacionPerfil.error) {
+      return res.status(400).json({ mensaje: validacionPerfil.error });
     }
 
     const departamento = await departamentoModel.buscarPorId(departamentoId);
@@ -42,7 +58,7 @@ router.post('/', verificarToken, requierePermiso('puestos.crear'), async (req, r
       return res.status(404).json({ mensaje: 'El departamento seleccionado no existe' });
     }
 
-    const id = await puestoModel.crear(nombre.trim(), descripcion, departamentoId);
+    const id = await puestoModel.crear(nombre.trim(), descripcion, departamentoId, validacionPerfil.perfil);
     res.status(201).json({ id, mensaje: 'Puesto creado correctamente' });
   } catch (err) {
     if (err.code === 'ER_DUP_ENTRY') {
@@ -55,9 +71,14 @@ router.post('/', verificarToken, requierePermiso('puestos.crear'), async (req, r
 
 router.put('/:id', verificarToken, requierePermiso('puestos.editar'), async (req, res) => {
   try {
-    const { nombre, descripcion, departamentoId } = req.body;
+    const { nombre, descripcion, departamentoId, perfil } = req.body;
     if (!nombre || !nombre.trim() || !departamentoId) {
       return res.status(400).json({ mensaje: 'Nombre y departamento son obligatorios' });
+    }
+
+    const validacionPerfil = validarPerfil(perfil);
+    if (validacionPerfil.error) {
+      return res.status(400).json({ mensaje: validacionPerfil.error });
     }
 
     const departamento = await departamentoModel.buscarPorId(departamentoId);
@@ -69,7 +90,7 @@ router.put('/:id', verificarToken, requierePermiso('puestos.editar'), async (req
       return res.status(404).json({ mensaje: 'Puesto no encontrado' });
     }
 
-    await puestoModel.actualizar(req.params.id, nombre.trim(), descripcion, departamentoId);
+    await puestoModel.actualizar(req.params.id, nombre.trim(), descripcion, departamentoId, validacionPerfil.perfil);
     res.json({ mensaje: 'Puesto actualizado correctamente' });
   } catch (err) {
     if (err.code === 'ER_DUP_ENTRY') {

@@ -21,7 +21,7 @@ async function listarPorDepartamento(departamentoId) {
 
 async function buscarPorId(id) {
   const [rows] = await pool.query(
-    `SELECT p.id, p.nombre, p.descripcion, p.creado_en,
+    `SELECT p.id, p.nombre, p.descripcion, p.perfil, p.creado_en,
             p.departamento_id, d.nombre AS departamento_nombre
      FROM puestos p
      JOIN departamentos d ON d.id = p.departamento_id
@@ -39,18 +39,18 @@ async function buscarPorNombreYDepartamento(nombre, departamentoId) {
   return rows[0];
 }
 
-async function crear(nombre, descripcion, departamentoId) {
+async function crear(nombre, descripcion, departamentoId, perfil) {
   const [result] = await pool.query(
-    'INSERT INTO puestos (nombre, descripcion, departamento_id) VALUES (?, ?, ?)',
-    [nombre, descripcion || null, departamentoId]
+    'INSERT INTO puestos (nombre, descripcion, perfil, departamento_id) VALUES (?, ?, ?, ?)',
+    [nombre, descripcion || null, perfil || null, departamentoId]
   );
   return result.insertId;
 }
 
-async function actualizar(id, nombre, descripcion, departamentoId) {
+async function actualizar(id, nombre, descripcion, departamentoId, perfil) {
   await pool.query(
-    'UPDATE puestos SET nombre = ?, descripcion = ?, departamento_id = ? WHERE id = ?',
-    [nombre, descripcion || null, departamentoId, id]
+    'UPDATE puestos SET nombre = ?, descripcion = ?, perfil = ?, departamento_id = ? WHERE id = ?',
+    [nombre, descripcion || null, perfil || null, departamentoId, id]
   );
 }
 

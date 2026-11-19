@@ -21,7 +21,7 @@ async function buscarPorId(id) {
             e.fecha_nacimiento, e.genero, e.estado_civil, e.fecha_ingreso,
             e.direccion, e.activo, e.creado_en,
             e.departamento_id, d.nombre AS departamento_nombre, d.dias_vacaciones_fijos,
-            e.puesto_id, p.nombre AS puesto_nombre
+            e.puesto_id, p.nombre AS puesto_nombre, p.perfil AS puesto_perfil
      FROM empleados e
      JOIN departamentos d ON d.id = e.departamento_id
      JOIN puestos p ON p.id = e.puesto_id
