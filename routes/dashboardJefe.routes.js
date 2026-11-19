@@ -13,6 +13,7 @@ async function departamentosLideradosPor(usuarioId) {
 const RESUMEN_VACIO = {
   ausentesHoy: [],
   totalPendientes: 0,
+  pendientesPorTipo: { permisos: 0, incapacidades: 0, vacaciones: 0 },
   incapacidadesPorTipo: [],
   proximosRegresos: [],
   permisosPorMes: []

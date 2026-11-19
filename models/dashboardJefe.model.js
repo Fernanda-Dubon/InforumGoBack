@@ -47,7 +47,8 @@ async function totalPendientes(departamentoIds) {
     params
   );
   const r = rows[0];
-  return Number(r.permisos) + Number(r.incapacidades) + Number(r.vacaciones);
+  const porTipo = { permisos: Number(r.permisos), incapacidades: Number(r.incapacidades), vacaciones: Number(r.vacaciones) };
+  return { ...porTipo, total: porTipo.permisos + porTipo.incapacidades + porTipo.vacaciones };
 }
 
 //Agrupar incapacidades x tipo
@@ -114,7 +115,9 @@ async function obtenerResumenExtra(departamentoIds) {
 
   return {
     ausentesHoy: ausentes,
-    totalPendientes: pendientes,
+    totalPendientes: pendientes.total,
+    // Pendientes por aprobar, separados por tipo de solicitud (una tarjeta por tipo en el dashboard)
+    pendientesPorTipo: { permisos: pendientes.permisos, incapacidades: pendientes.incapacidades, vacaciones: pendientes.vacaciones },
     incapacidadesPorTipo: porTipo,
     proximosRegresos: regresos,
     permisosPorMes: permisosMes
