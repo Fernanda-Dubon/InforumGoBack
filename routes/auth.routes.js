@@ -12,7 +12,7 @@ const router = express.Router();
 
 router.post('/login', async (req, res) => {
   try {
-    const { email, password, recuerdame } = req.body;
+    const { email, password } = req.body;
 
     if (!email || !password) {
       return res.status(400).json({ mensaje: 'Email y contraseña son obligatorios' });
@@ -38,9 +38,9 @@ router.post('/login', async (req, res) => {
     // del rol (ej. editar un anuncio de un departamento que lidera).
     const departamentosLiderados = (await departamentoModel.listarPorJefe(usuario.id)).map(d => d.id);
 
-    // Si marcó "Recuérdame", el token dura 30 días en vez de la duración
-    // normal (la que ya tenías configurada en JWT_EXPIRES_IN).
-    const duracionToken = recuerdame ? '30d' : process.env.JWT_EXPIRES_IN;
+    // "Recuérdame" ya no alarga la sesión: solo recuerda el usuario/contraseña en el formulario de login
+    // (lo maneja el frontend). El token siempre dura lo configurado en JWT_EXPIRES_IN.
+    const duracionToken = process.env.JWT_EXPIRES_IN;
     const token = jwt.sign(
       {
         id: usuario.id,
