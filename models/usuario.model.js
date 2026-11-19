@@ -13,7 +13,7 @@ async function buscarPorEmail(email) {
 
 async function listarTodos() {
   const [rows] = await pool.query(
-    `SELECT u.id, u.nombre, u.email, u.activo, u.creado_en,
+    `SELECT u.id, u.nombre, u.email, u.activo, u.creado_en, u.debe_cambiar_password,
             r.id AS rol_id, r.nombre AS rol_nombre,
             u.empleado_id, e.nombre_completo AS empleado_nombre
      FROM usuarios u
@@ -26,7 +26,7 @@ async function listarTodos() {
 
 async function buscarPorId(id) {
   const [rows] = await pool.query(
-    `SELECT u.id, u.nombre, u.email, u.activo, u.creado_en,
+    `SELECT u.id, u.nombre, u.email, u.activo, u.creado_en, u.debe_cambiar_password,
             r.id AS rol_id, r.nombre AS rol_nombre,
             u.empleado_id, e.nombre_completo AS empleado_nombre
      FROM usuarios u
@@ -38,9 +38,10 @@ async function buscarPorId(id) {
   return rows[0];
 }
 
+// Todo usuario nuevo nace con una contraseña temporal: debe cambiarla la primera vez que ingrese.
 async function crear(nombre, email, passwordHash, rolId, empleadoId) {
   const [result] = await pool.query(
-    'INSERT INTO usuarios (nombre, email, password_hash, rol_id, empleado_id, activo) VALUES (?, ?, ?, ?, ?, 1)',
+    'INSERT INTO usuarios (nombre, email, password_hash, rol_id, empleado_id, activo, debe_cambiar_password) VALUES (?, ?, ?, ?, ?, 1, 1)',
     [nombre, email, passwordHash, rolId, empleadoId || null]
   );
   return result.insertId;
@@ -53,10 +54,11 @@ async function actualizar(id, nombre, email, rolId, empleadoId) {
   );
 }
 
-async function actualizarPassword(id, passwordHash) {
+// debeCambiar = true cuando es una contraseña temporal puesta por un administrador (hay que cambiarla al ingresar).
+async function actualizarPassword(id, passwordHash, debeCambiar = false) {
   await pool.query(
-    'UPDATE usuarios SET password_hash = ? WHERE id = ?',
-    [passwordHash, id]
+    'UPDATE usuarios SET password_hash = ?, debe_cambiar_password = ? WHERE id = ?',
+    [passwordHash, debeCambiar ? 1 : 0, id]
   );
 }
 

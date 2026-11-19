@@ -2,6 +2,7 @@ const express = require('express');
 const bcrypt = require('bcrypt');
 const jwt = require('jsonwebtoken');
 const { buscarPorEmail, obtenerPermisosPorRol } = require('../models/usuario.model');
+const verificarToken = require('../middleware/verificarToken');
 const departamentoModel = require('../models/departamento.model');
 const crypto = require('crypto');
 const tokenRecuperacionModel = require('../models/tokenRecuperacion.model');
@@ -9,6 +10,43 @@ const { enviarCorreo } = require('../utils/mailer');
 const { actualizarPassword } = require('../models/usuario.model');
 
 const router = express.Router();
+
+// Arma el token y los datos de sesión de un usuario (los usa el login y el cambio de contraseña inicial).
+async function construirSesion(usuario) {
+  const permisos = await obtenerPermisosPorRol(usuario.rol_id);
+  // Departamentos que este usuario lidera (jefe_usuario_id) — el frontend
+  // lo necesita para decidir qué puede gestionar sin depender del nombre
+  // del rol (ej. editar un anuncio de un departamento que lidera).
+  const departamentosLiderados = (await departamentoModel.listarPorJefe(usuario.id)).map(d => d.id);
+  const debeCambiarPassword = !!usuario.debe_cambiar_password;
+
+  // El token siempre dura lo configurado en JWT_EXPIRES_IN ("Recuérdame" solo recuerda datos en el login).
+  const payload = {
+    id: usuario.id,
+    email: usuario.email,
+    rolId: usuario.rol_id,
+    rolNombre: usuario.rol_nombre,
+    permisos,
+    departamentosLiderados
+  };
+  if (debeCambiarPassword) payload.debeCambiarPassword = true;
+  const token = jwt.sign(payload, process.env.JWT_SECRET, { expiresIn: process.env.JWT_EXPIRES_IN });
+
+  return {
+    token,
+    usuario: {
+      id: usuario.id,
+      nombre: usuario.nombre,
+      email: usuario.email,
+      rolId: usuario.rol_id,
+      fotoPerfil: usuario.foto_perfil,
+      rolNombre: usuario.rol_nombre,
+      permisos,
+      departamentosLiderados,
+      debeCambiarPassword
+    }
+  };
+}
 
 router.post('/login', async (req, res) => {
   try {
@@ -32,41 +70,7 @@ router.post('/login', async (req, res) => {
       return res.status(401).json({ mensaje: 'Credenciales inválidas' });
     }
 
-    const permisos = await obtenerPermisosPorRol(usuario.rol_id);
-    // Departamentos que este usuario lidera (jefe_usuario_id) — el frontend
-    // lo necesita para decidir qué puede gestionar sin depender del nombre
-    // del rol (ej. editar un anuncio de un departamento que lidera).
-    const departamentosLiderados = (await departamentoModel.listarPorJefe(usuario.id)).map(d => d.id);
-
-    // "Recuérdame" ya no alarga la sesión: solo recuerda el usuario/contraseña en el formulario de login
-    // (lo maneja el frontend). El token siempre dura lo configurado en JWT_EXPIRES_IN.
-    const duracionToken = process.env.JWT_EXPIRES_IN;
-    const token = jwt.sign(
-      {
-        id: usuario.id,
-        email: usuario.email,
-        rolId: usuario.rol_id,
-        rolNombre: usuario.rol_nombre,
-        permisos,
-        departamentosLiderados
-      },
-      process.env.JWT_SECRET,
-      { expiresIn: duracionToken }
-    );
-
-    res.json({
-      token,
-      usuario: {
-        id: usuario.id,
-        nombre: usuario.nombre,
-        email: usuario.email,
-        rolId: usuario.rol_id,
-        fotoPerfil: usuario.foto_perfil,
-        rolNombre: usuario.rol_nombre,
-        permisos,
-        departamentosLiderados
-      }
-    });
+    res.json(await construirSesion(usuario));
   } catch (err) {
     console.error('Error en login:', err);
     res.status(500).json({ mensaje: 'Error interno al iniciar sesión' });
@@ -77,6 +81,41 @@ router.post('/login', async (req, res) => {
 // Ej: FRONTEND_URL=https://inforumgo.web.app en producción,
 //     FRONTEND_URL=http://localhost:4200 en desarrollo.
 const FRONTEND_URL = process.env.FRONTEND_URL || 'http://localhost:4200';
+
+// POST /api/auth/cambiar-password-inicial
+// Primer ingreso con la contraseña temporal que puso un administrador: se elige una contraseña nueva (con confirmación)
+// y se devuelve una sesión nueva ya sin la marca de cambio obligatorio.
+router.post('/cambiar-password-inicial', verificarToken, async (req, res) => {
+  try {
+    const { passwordNueva, confirmarPassword } = req.body;
+
+    if (!passwordNueva || !confirmarPassword) {
+      return res.status(400).json({ mensaje: 'Debes escribir la contraseña nueva y confirmarla' });
+    }
+    if (passwordNueva !== confirmarPassword) {
+      return res.status(400).json({ mensaje: 'Las contraseñas no coinciden' });
+    }
+    if (passwordNueva.length < 8) {
+      return res.status(400).json({ mensaje: 'La contraseña debe tener al menos 8 caracteres' });
+    }
+
+    const usuario = await buscarPorEmail(req.usuario.email);
+    if (!usuario || !usuario.activo) {
+      return res.status(403).json({ mensaje: 'Este usuario está inactivo. Contacta al administrador.' });
+    }
+    if (await bcrypt.compare(passwordNueva, usuario.password_hash)) {
+      return res.status(400).json({ mensaje: 'La contraseña nueva debe ser diferente a la temporal' });
+    }
+
+    await actualizarPassword(usuario.id, await bcrypt.hash(passwordNueva, 10), false);
+    usuario.debe_cambiar_password = 0;
+
+    res.json(await construirSesion(usuario));
+  } catch (err) {
+    console.error('Error en cambiar-password-inicial:', err);
+    res.status(500).json({ mensaje: 'Error al cambiar la contraseña' });
+  }
+});
 
 // POST /api/auth/olvide-password
 router.post('/olvide-password', async (req, res) => {

@@ -148,7 +148,8 @@ router.put('/:id/password', verificarToken, async (req, res) => {
     }
 
     const passwordHash = await bcrypt.hash(password, 10);
-    await usuarioModel.actualizarPassword(req.params.id, passwordHash);
+    // Si un administrador pone la contraseña de OTRA persona, es temporal: esa persona deberá cambiarla al ingresar.
+    await usuarioModel.actualizarPassword(req.params.id, passwordHash, !esPropiaCuenta);
     res.json({ mensaje: 'Contraseña actualizada correctamente' });
   } catch (err) {
     console.error(err);
