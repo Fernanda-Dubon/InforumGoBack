@@ -21,7 +21,10 @@ async function llamarResend(cuerpo) {
 }
 
 // adjuntos (opcional): [{ nombre, url }] — Resend descarga cada archivo desde su URL y lo adjunta al correo.
-async function enviarCorreo(destinatarios, asunto, html, adjuntos = []) { //array de correos, asunto, html del cuerpo y adjuntos
+// copia (opcional): correos que reciben el mensaje en CC.
+async function enviarCorreo(destinatarios, asunto, html, adjuntos = [], copia = []) { //array de correos, asunto, html del cuerpo y adjuntos
+  // Si no hay destinatarios principales pero sí copias, las copias pasan a ser los destinatarios.
+  if ((!destinatarios || destinatarios.length === 0) && copia.length > 0) { destinatarios = copia; copia = []; }
   if (!destinatarios || destinatarios.length === 0) return false; //1er validación
 
   if (!process.env.RESEND_API_KEY || !process.env.EMAIL_FROM) { //2da validación
@@ -30,6 +33,8 @@ async function enviarCorreo(destinatarios, asunto, html, adjuntos = []) { //arra
   }
 
   const cuerpo = { from: process.env.EMAIL_FROM, to: destinatarios, subject: asunto, html }; //Objeto que espera recibir resend
+  const copiaSinRepetir = copia.filter(c => !destinatarios.includes(c));
+  if (copiaSinRepetir.length > 0) cuerpo.cc = copiaSinRepetir;
   if (adjuntos.length > 0) cuerpo.attachments = adjuntos.map(a => ({ filename: a.nombre, path: a.url }));
 
   try {

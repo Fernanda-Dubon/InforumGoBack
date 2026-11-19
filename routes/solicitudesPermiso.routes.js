@@ -9,6 +9,8 @@ const { obtenerEmpleadoDeUsuario } = require('../models/usuario.model');
 const { enviarCorreo } = require('../utils/mailer');
 const { fechaEsHoyOFutura } = require('../utils/validarFechas');
 const { enlaceFront, botonEnlaceHtml } = require('../utils/enlaces');
+const copiaModel = require('../models/copiaSolicitud.model');
+const { notaCopiaHtml, avisarResultadoACopiados } = require('../utils/copiasCorreo');
 
 const router = express.Router();
 
@@ -113,12 +115,18 @@ router.get('/empleado/:empleadoId', verificarToken, requierePermiso('permisos.ve
   }
 });
 
-router.get('/:id', verificarToken, requierePermiso('permisos.ver'), async (req, res) => {
+router.get('/:id', verificarToken, async (req, res) => {
   try {
+    // Quien fue copiado en la solicitud puede abrirla (solo lectura) aunque su rol no tenga el permiso de ver.
+    const copiado = await copiaModel.esCopiado('permiso', req.params.id, req.usuario.id);
+    if (!copiado && !(req.usuario.permisos || []).includes('permisos.ver')) {
+      return res.status(403).json({ mensaje: 'No tienes permiso para realizar esta acción' });
+    }
+
     const solicitud = await solicitudModel.buscarPorId(req.params.id);
     if (!solicitud) return res.status(404).json({ mensaje: 'Solicitud no encontrada' });
 
-    if (!veTodaLaEmpresa(req)) {
+    if (!copiado && !veTodaLaEmpresa(req)) {
       const idsLiderados = await departamentosLideradosPor(req.usuario.id);
       const esDeSuEquipo = idsLiderados.includes(solicitud.departamento_id);
 
@@ -130,7 +138,7 @@ router.get('/:id', verificarToken, requierePermiso('permisos.ver'), async (req, 
       }
     }
 
-    res.json(solicitud);
+    res.json({ ...solicitud, copiados: await copiaModel.listar('permiso', solicitud.id) });
   } catch (err) {
     console.error(err);
     res.status(500).json({ mensaje: 'Error al obtener la solicitud' });
@@ -139,7 +147,7 @@ router.get('/:id', verificarToken, requierePermiso('permisos.ver'), async (req, 
 
 router.post('/', verificarToken, requierePermiso('permisos.crear'), async (req, res) => {
   try {
-    const { fechaInicio, fechaFin, horario, motivo, motivoOtro, comentario } = req.body;
+    const { fechaInicio, fechaFin, horario, motivo, motivoOtro, comentario, copiarA } = req.body;
 
     if (!fechaInicio || !fechaFin || !horario || !motivo) {
       return res.status(400).json({ mensaje: 'Todos los campos son obligatorios' });
@@ -148,6 +156,11 @@ router.post('/', verificarToken, requierePermiso('permisos.crear'), async (req, 
     const validacionMotivo = validarMotivo(motivo, motivoOtro);
     if (validacionMotivo.error) {
       return res.status(400).json({ mensaje: validacionMotivo.error });
+    }
+
+    const copiados = await copiaModel.validarCopiados(copiarA, req.usuario.id);
+    if (copiados.error) {
+      return res.status(400).json({ mensaje: copiados.error });
     }
 
     if (!fechaEsHoyOFutura(fechaInicio)) {
@@ -181,6 +194,8 @@ router.post('/', verificarToken, requierePermiso('permisos.crear'), async (req, 
       creadoPorUsuarioId: req.usuario.id
     });
 
+    await copiaModel.guardar('permiso', id, copiados.ids);
+
     const correoJefe = await solicitudModel.obtenerCorreoJefeDeEmpleado(empleado.id);
     const correosRRHH = await solicitudModel.obtenerCorreosRRHH();
     const destinatarios = [...new Set([correoJefe, ...correosRRHH].filter(Boolean))];
@@ -193,7 +208,10 @@ router.post('/', verificarToken, requierePermiso('permisos.crear'), async (req, 
        <p><strong>Horario:</strong> ${horario}</p>
        <p><strong>Motivo:</strong> ${validacionMotivo.otro ? 'Otro: ' + escaparHtml(validacionMotivo.otro) : motivo}</p>
        <p>Ingresa a InforumGo para revisarla.</p>
-       ${botonEnlaceHtml(enlaceFront('/rrhh/permisos/' + id), 'Revisar solicitud')}`
+       ${notaCopiaHtml(copiados.usuarios)}
+       ${botonEnlaceHtml(enlaceFront('/rrhh/permisos/' + id), 'Revisar solicitud')}`,
+      [],
+      copiados.usuarios.map(u => u.email)
     );
 
     res.status(201).json({ id, mensaje: 'Solicitud enviada correctamente' });
@@ -257,6 +275,13 @@ router.put(
            ${botonEnlaceHtml(enlaceFront('/rrhh/permisos/' + req.params.id), 'Ver mi solicitud')}`
         );
       }
+
+      // Las personas copiadas también se enteran del resultado
+      await avisarResultadoACopiados({ enviarCorreo, copiaModel }, {
+        tipo: 'permiso', solicitudId: req.params.id, ruta: '/rrhh/permisos/' + req.params.id,
+        titulo: 'La solicitud de permiso', nombre: solicitud.nombre_completo,
+        fechaInicio: solicitud.fecha_inicio, fechaFin: solicitud.fecha_fin, estado, comentario
+      });
 
       res.json({ mensaje: `Solicitud ${estado.toLowerCase()} correctamente` });
     } catch (err) {
@@ -336,6 +361,7 @@ router.delete('/:id', verificarToken, requierePermiso('permisos.eliminar'), asyn
     }
 
     await solicitudModel.eliminar(req.params.id);
+    await copiaModel.eliminarDeSolicitud('permiso', req.params.id);
 
     if (!esPropia) {
       const correoEmpleado = await solicitudModel.obtenerCorreoUsuarioDelEmpleado(solicitud.empleado_id);

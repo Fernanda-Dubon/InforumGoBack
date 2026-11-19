@@ -10,6 +10,8 @@ const { obtenerEmpleadoDeUsuario } = require('../models/usuario.model');
 const { enviarCorreo } = require('../utils/mailer');
 const { fechaEsHoyOFutura } = require('../utils/validarFechas');
 const { enlaceFront, botonEnlaceHtml } = require('../utils/enlaces');
+const copiaModel = require('../models/copiaSolicitud.model');
+const { notaCopiaHtml, avisarResultadoACopiados } = require('../utils/copiasCorreo');
 
 const router = express.Router();
 
@@ -130,12 +132,18 @@ router.get('/empleado/:empleadoId', verificarToken, requierePermiso('vacaciones.
   }
 });
 
-router.get('/:id', verificarToken, requierePermiso('vacaciones.ver'), async (req, res) => {
+router.get('/:id', verificarToken, async (req, res) => {
   try {
+    // Quien fue copiado en la solicitud puede abrirla (solo lectura) aunque su rol no tenga el permiso de ver.
+    const copiado = await copiaModel.esCopiado('vacaciones', req.params.id, req.usuario.id);
+    if (!copiado && !(req.usuario.permisos || []).includes('vacaciones.ver')) {
+      return res.status(403).json({ mensaje: 'No tienes permiso para realizar esta acción' });
+    }
+
     const solicitud = await vacacionModel.buscarPorId(req.params.id);
     if (!solicitud) return res.status(404).json({ mensaje: 'Solicitud no encontrada' });
 
-    if (!veTodaLaEmpresa(req)) {
+    if (!copiado && !veTodaLaEmpresa(req)) {
       const idsLiderados = await departamentosLideradosPor(req.usuario.id);
       const esDeSuEquipo = idsLiderados.includes(solicitud.departamento_id);
       const empleado = await obtenerEmpleadoDeUsuario(req.usuario.id);
@@ -145,7 +153,7 @@ router.get('/:id', verificarToken, requierePermiso('vacaciones.ver'), async (req
       }
     }
 
-    res.json(solicitud);
+    res.json({ ...solicitud, copiados: await copiaModel.listar('vacaciones', solicitud.id) });
   } catch (err) {
     console.error(err);
     res.status(500).json({ mensaje: 'Error al obtener la solicitud' });
@@ -168,11 +176,17 @@ function contarDiasLaborables(fechaInicio, fechaFin, feriadosSet = new Set()) {
 
 router.post('/', verificarToken, requierePermiso('vacaciones.crear'), async (req, res) => {
   try {
-    const { fechaInicio, fechaFin, motivo } = req.body;
+    const { fechaInicio, fechaFin, motivo, copiarA } = req.body;
 
     if (!fechaInicio || !fechaFin) {
       return res.status(400).json({ mensaje: 'Las fechas de inicio y fin son obligatorias' });
     }
+
+    const copiados = await copiaModel.validarCopiados(copiarA, req.usuario.id);
+    if (copiados.error) {
+      return res.status(400).json({ mensaje: copiados.error });
+    }
+
     if (!fechaEsHoyOFutura(fechaInicio)) {
       return res.status(400).json({ mensaje: 'La fecha de inicio no puede ser anterior a hoy' });
     }
@@ -212,6 +226,8 @@ router.post('/', verificarToken, requierePermiso('vacaciones.crear'), async (req
       creadoPorUsuarioId: req.usuario.id
     });
 
+    await copiaModel.guardar('vacaciones', id, copiados.ids);
+
     const correoJefe = await vacacionModel.obtenerCorreoJefeDeEmpleado(empleado.id);
     const correosRRHH = await vacacionModel.obtenerCorreosRRHH();
     const destinatarios = [...new Set([correoJefe, ...correosRRHH].filter(Boolean))];
@@ -223,7 +239,10 @@ router.post('/', verificarToken, requierePermiso('vacaciones.crear'), async (req
        <p><strong>Del:</strong> ${fechaInicio} <strong>al:</strong> ${fechaFin} (${diasSolicitados} días laborables)</p>
        <p><strong>Saldo disponible antes de esta solicitud:</strong> ${saldo.diasDisponibles} días</p>
        <p>Ingresa a InforumGo para revisarla.</p>
-       ${botonEnlaceHtml(enlaceFront('/rrhh/vacaciones/' + id), 'Revisar solicitud')}`
+       ${notaCopiaHtml(copiados.usuarios)}
+       ${botonEnlaceHtml(enlaceFront('/rrhh/vacaciones/' + id), 'Revisar solicitud')}`,
+      [],
+      copiados.usuarios.map(u => u.email)
     );
 
     res.status(201).json({ id, diasSolicitados, mensaje: 'Solicitud de vacaciones enviada correctamente' });
@@ -293,6 +312,14 @@ router.put(
            ${botonEnlaceHtml(enlaceFront('/rrhh/vacaciones/' + req.params.id), 'Ver mi solicitud')}`
         );
       }
+
+      // Las personas copiadas también se enteran del resultado
+      await avisarResultadoACopiados({ enviarCorreo, copiaModel }, {
+        tipo: 'vacaciones', solicitudId: req.params.id, ruta: '/rrhh/vacaciones/' + req.params.id,
+        titulo: 'La solicitud de vacaciones', nombre: solicitud.nombre_completo,
+        fechaInicio: solicitud.fecha_inicio, fechaFin: solicitud.fecha_fin, estado, comentario,
+        detalleHtml: `<p><strong>Días laborables:</strong> ${solicitud.dias_solicitados}</p>`
+      });
 
       res.json({ mensaje: `Solicitud ${estado.toLowerCase()} correctamente` });
     } catch (err) {
@@ -374,6 +401,7 @@ router.delete('/:id', verificarToken, requierePermiso('vacaciones.eliminar'), as
     }
 
     await vacacionModel.eliminar(req.params.id);
+    await copiaModel.eliminarDeSolicitud('vacaciones', req.params.id);
 
     if (!esPropia) {
       const correoEmpleado = await vacacionModel.obtenerCorreoUsuarioDelEmpleado(solicitud.empleado_id);
