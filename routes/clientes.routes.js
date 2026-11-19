@@ -35,6 +35,9 @@ function esCorreoValido(valor) {
   return REGEX_CORREO.test(valor);
 }
 
+// El archivo que se sube debe llamarse igual que la plantilla descargada
+const NOMBRE_PLANTILLA = 'plantilla_clientes.xlsx';
+
 const uploadExcel = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 5 * 1024 * 1024 } // 5 MB
@@ -107,7 +110,7 @@ router.get('/plantilla-importacion', verificarToken, requierePermiso('clientes.c
     const buffer = await wb.xlsx.writeBuffer();
 
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-    res.setHeader('Content-Disposition', 'attachment; filename="plantilla_clientes.xlsx"');
+    res.setHeader('Content-Disposition', `attachment; filename="${NOMBRE_PLANTILLA}"`);
     res.send(buffer);
   } catch (err) {
     console.error(err);
@@ -161,6 +164,11 @@ router.post('/importar', verificarToken, requierePermiso('clientes.crear'), (req
     }
     if (!req.file) {
       return res.status(400).json({ mensaje: 'Debes seleccionar un archivo Excel' });
+    }
+    if (String(req.file.originalname).toLowerCase() !== NOMBRE_PLANTILLA) {
+      return res.status(400).json({
+        mensaje: `El archivo debe llamarse "${NOMBRE_PLANTILLA}", igual que la plantilla descargada. Descarga la plantilla, llénala y súbela sin cambiarle el nombre.`
+      });
     }
 
     try {
