@@ -1,6 +1,7 @@
 const express = require('express');
 const verificarToken = require('../middleware/verificarToken');
 const requierePermiso = require('../middleware/requierePermiso');
+const { validarFechasLaborables, validarHorarioPermiso } = require('../utils/horarioLaboral');
 const solicitudModel = require('../models/solicitudPermiso.model');
 const departamentoModel = require('../models/departamento.model');
 const empleadoModel = require('../models/empleado.model');
@@ -147,9 +148,9 @@ router.get('/:id', verificarToken, async (req, res) => {
 
 router.post('/', verificarToken, requierePermiso('permisos.crear'), async (req, res) => {
   try {
-    const { fechaInicio, fechaFin, horario, motivo, motivoOtro, comentario, copiarA } = req.body;
+    const { fechaInicio, fechaFin, horaInicio, horaFin, motivo, motivoOtro, comentario, copiarA } = req.body;
 
-    if (!fechaInicio || !fechaFin || !horario || !motivo) {
+    if (!fechaInicio || !fechaFin || !horaInicio || !horaFin || !motivo) {
       return res.status(400).json({ mensaje: 'Todos los campos son obligatorios' });
     }
 
@@ -170,6 +171,16 @@ router.post('/', verificarToken, requierePermiso('permisos.crear'), async (req, 
     if (fechaFin < fechaInicio) {
       return res.status(400).json({ mensaje: 'La fecha fin no puede ser anterior a la fecha inicio' });
     }
+
+    const errorFechas = validarFechasLaborables(fechaInicio, fechaFin);
+    if (errorFechas) {
+      return res.status(400).json({ mensaje: errorFechas });
+    }
+    const validacionHorario = validarHorarioPermiso(horaInicio, horaFin);
+    if (validacionHorario.error) {
+      return res.status(400).json({ mensaje: validacionHorario.error });
+    }
+    const horario = validacionHorario.horario; // texto como se guarda y se muestra: "8:00 AM - 5:00 PM"
 
     const empleado = await obtenerEmpleadoDeUsuario(req.usuario.id);
     if (!empleado) {
@@ -293,9 +304,9 @@ router.put(
 
 router.put('/:id', verificarToken, requierePermiso('permisos.editar'), async (req, res) => {
   try {
-    const { fechaInicio, fechaFin, horario, motivo, motivoOtro, comentario } = req.body;
+    const { fechaInicio, fechaFin, horaInicio, horaFin, motivo, motivoOtro, comentario } = req.body;
 
-    if (!fechaInicio || !fechaFin || !horario || !motivo) {
+    if (!fechaInicio || !fechaFin || !horaInicio || !horaFin || !motivo) {
       return res.status(400).json({ mensaje: 'Todos los campos son obligatorios' });
     }
 
@@ -311,6 +322,16 @@ router.put('/:id', verificarToken, requierePermiso('permisos.editar'), async (re
     if (fechaFin < fechaInicio) {
       return res.status(400).json({ mensaje: 'La fecha fin no puede ser anterior a la fecha inicio' });
     }
+
+    const errorFechas = validarFechasLaborables(fechaInicio, fechaFin);
+    if (errorFechas) {
+      return res.status(400).json({ mensaje: errorFechas });
+    }
+    const validacionHorario = validarHorarioPermiso(horaInicio, horaFin);
+    if (validacionHorario.error) {
+      return res.status(400).json({ mensaje: validacionHorario.error });
+    }
+    const horario = validacionHorario.horario; // texto como se guarda y se muestra: "8:00 AM - 5:00 PM"
 
     const solicitud = await solicitudModel.buscarPorId(req.params.id);
     if (!solicitud) return res.status(404).json({ mensaje: 'Solicitud no encontrada' });

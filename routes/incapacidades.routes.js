@@ -2,6 +2,7 @@ const express = require('express');
 const { v2: cloudinary } = require('cloudinary');
 const verificarToken = require('../middleware/verificarToken');
 const requierePermiso = require('../middleware/requierePermiso');
+const { validarFechasLaborables, validarHorarioPermiso } = require('../utils/horarioLaboral');
 const uploadIncapacidad = require('../middleware/uploadIncapacidad');
 const incapacidadModel = require('../models/incapacidad.model');
 const departamentoModel = require('../models/departamento.model');
@@ -224,6 +225,12 @@ router.post('/', verificarToken, requierePermiso('incapacidades.crear'), (req, r
         return res.status(400).json({ mensaje: 'La fecha fin no puede ser anterior a la fecha inicio' });
       }
 
+      const errorFechas = validarFechasLaborables(fechaInicio, fechaFin);
+      if (errorFechas) {
+        if (req.file) await eliminarEvidencia(req.file.filename);
+        return res.status(400).json({ mensaje: errorFechas });
+      }
+
       if (!req.file) {
         return res.status(400).json({ mensaje: 'Debes adjuntar la evidencia de la incapacidad (PDF o imagen)' });
       }
@@ -393,6 +400,12 @@ router.put('/:id', verificarToken, requierePermiso('incapacidades.editar'), (req
       if (fechaFin < fechaInicio) {
         if (req.file) await eliminarEvidencia(req.file.filename);
         return res.status(400).json({ mensaje: 'La fecha fin no puede ser anterior a la fecha inicio' });
+      }
+
+      const errorFechas = validarFechasLaborables(fechaInicio, fechaFin);
+      if (errorFechas) {
+        if (req.file) await eliminarEvidencia(req.file.filename);
+        return res.status(400).json({ mensaje: errorFechas });
       }
 
       const incapacidad = await incapacidadModel.buscarPorId(req.params.id);

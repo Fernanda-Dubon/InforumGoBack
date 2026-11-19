@@ -1,6 +1,7 @@
 const express = require('express');
 const verificarToken = require('../middleware/verificarToken');
 const requierePermiso = require('../middleware/requierePermiso');
+const { validarFechasLaborables, validarHorarioPermiso } = require('../utils/horarioLaboral');
 const vacacionModel = require('../models/vacaciones.model');
 const departamentoModel = require('../models/departamento.model');
 const empleadoModel = require('../models/empleado.model');
@@ -193,6 +194,10 @@ router.post('/', verificarToken, requierePermiso('vacaciones.crear'), async (req
     if (fechaFin < fechaInicio) {
       return res.status(400).json({ mensaje: 'La fecha fin no puede ser anterior a la fecha inicio' });
     }
+    const errorFechas = validarFechasLaborables(fechaInicio, fechaFin);
+    if (errorFechas) {
+      return res.status(400).json({ mensaje: errorFechas });
+    }
 
     const empleado = await obtenerEmpleadoDeUsuario(req.usuario.id);
     if (!empleado) {
@@ -341,6 +346,10 @@ router.put('/:id', verificarToken, requierePermiso('vacaciones.editar'), async (
     }
     if (fechaFin < fechaInicio) {
       return res.status(400).json({ mensaje: 'La fecha fin no puede ser anterior a la fecha inicio' });
+    }
+    const errorFechas = validarFechasLaborables(fechaInicio, fechaFin);
+    if (errorFechas) {
+      return res.status(400).json({ mensaje: errorFechas });
     }
 
     const solicitud = await vacacionModel.buscarPorId(req.params.id);
