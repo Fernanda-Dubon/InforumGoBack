@@ -20,11 +20,13 @@ function validarCamposObligatorios(body) {
 
 const REGEX_CORREO = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-// Solo números (permitiendo espacios/guiones de formato), con un mínimo de dígitos reales.
+// Formato estandarizado (igual que en empleados): +504 9999-8888   (opcional)
+const REGEX_TELEFONO = /^\+504 \d{4}-\d{4}$/;
+const MSG_TELEFONO = 'El teléfono debe tener el formato +504 9999-8888';
+
 function esTelefonoValido(valor) {
   if (!valor) return true; // el teléfono es opcional
-  const soloDigitos = String(valor).replace(/\D/g, '');
-  return /^[0-9\s-]+$/.test(valor) && soloDigitos.length >= 8;
+  return REGEX_TELEFONO.test(valor);
 }
 
 function esCorreoValido(valor) {
@@ -81,6 +83,10 @@ router.get('/plantilla-importacion', verificarToken, requierePermiso('clientes.c
         const CARGOS = ['Gerente General', 'Jefe de Operaciones', 'Jefe de IT', 'Finanzas', 'Ventas', 'Otro'];
     const PRODUCTOS = ['SAP', 'Lynx', 'Mobily', 'Horas consultoría', 'Otro'];
 
+    // Teléfono (columna F) como texto, para que Excel no convierta ni altere lo que se escribe
+    ws.getColumn('telefono').numFmt = '@';
+    ws.getCell('F1').note = 'Formato: +504 9999-8888\n(opcional; con +504, un espacio y un guion)';
+
     for (let fila = 2; fila <= 200; fila++) {
       ws.getCell(`B${fila}`).dataValidation = {
         type: 'list', allowBlank: true, formulae: [`"${nombresSectores}"`]
@@ -129,7 +135,7 @@ router.post('/', verificarToken, requierePermiso('clientes.crear'), async (req, 
     }
 
     if (!esTelefonoValido(req.body.telefono)) {
-      return res.status(400).json({ mensaje: 'El teléfono debe contener solo números, con al menos 8 dígitos' });
+      return res.status(400).json({ mensaje: MSG_TELEFONO });
     }
     if (!esCorreoValido(req.body.correo)) {
       return res.status(400).json({ mensaje: 'El correo electrónico no es válido' });
@@ -177,7 +183,7 @@ router.post('/importar', verificarToken, requierePermiso('clientes.crear'), (req
 
           const telefonoFila = String(fila['Teléfono'] || '').trim();
           if (!esTelefonoValido(telefonoFila)) {
-            errores.push({ fila: numeroFila, mensaje: 'El teléfono debe contener solo números, con al menos 8 dígitos' });
+            errores.push({ fila: numeroFila, mensaje: MSG_TELEFONO });
             continue;
           }
 
@@ -237,7 +243,7 @@ router.put('/:id', verificarToken, requierePermiso('clientes.editar'), async (re
     }
 
     if (!esTelefonoValido(req.body.telefono)) {
-      return res.status(400).json({ mensaje: 'El teléfono debe contener solo números, con al menos 8 dígitos' });
+      return res.status(400).json({ mensaje: MSG_TELEFONO });
     }
     if (!esCorreoValido(req.body.correo)) {
       return res.status(400).json({ mensaje: 'El correo electrónico no es válido' });
