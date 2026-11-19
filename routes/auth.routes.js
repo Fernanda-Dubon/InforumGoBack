@@ -7,7 +7,11 @@ const departamentoModel = require('../models/departamento.model');
 const crypto = require('crypto');
 const tokenRecuperacionModel = require('../models/tokenRecuperacion.model');
 const { enviarCorreo } = require('../utils/mailer');
-const { actualizarPassword } = require('../models/usuario.model');
+const { actualizarPassword, buscarPorId } = require('../models/usuario.model');
+
+function escaparHtml(texto) {
+  return String(texto).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
 
 const router = express.Router();
 
@@ -125,13 +129,13 @@ router.post('/olvide-password', async (req, res) => {
       return res.status(400).json({ mensaje: 'El correo es obligatorio' });
     }
 
-    // Respuesta SIEMPRE genérica, exista o no ese correo — evita que alguien
-    // use este formulario para adivinar qué correos están registrados.
-    const respuestaGenerica = { mensaje: 'Si el correo existe en nuestro sistema, te enviamos instrucciones para recuperar tu contraseña.' };
-
-    const usuario = await buscarPorEmail(email);
+    const usuario = await buscarPorEmail(String(email).trim());
     if (!usuario) {
-      return res.json(respuestaGenerica);
+      return res.status(404).json({ mensaje: 'Este correo no está registrado en el sistema. Verifica que esté bien escrito o contacta al administrador.' });
+    }
+    // Un usuario desactivado no puede recuperar su contraseña (no recibe el enlace)
+    if (!usuario.activo) {
+      return res.status(403).json({ mensaje: 'Este usuario está inactivo. Contacta al administrador.' });
     }
 
     await tokenRecuperacionModel.invalidarTokensDeUsuario(usuario.id);
@@ -150,7 +154,7 @@ router.post('/olvide-password', async (req, res) => {
        <p>Si no fuiste tú, puedes ignorar este correo — tu contraseña actual sigue funcionando normalmente.</p>`
     );
 
-    res.json(respuestaGenerica);
+    res.json({ mensaje: 'Te enviamos instrucciones para recuperar tu contraseña. Revisa tu correo (también la carpeta de spam).' });
   } catch (err) {
     console.error('Error en olvide-password:', err);
     res.status(500).json({ mensaje: 'Error al procesar la solicitud' });
@@ -189,6 +193,22 @@ router.post('/restablecer-password', async (req, res) => {
     const passwordHash = await bcrypt.hash(passwordNueva, 10);
     await actualizarPassword(registro.usuario_id, passwordHash);
     await tokenRecuperacionModel.marcarComoUsado(registro.id);
+
+    // Aviso de seguridad al dueño de la cuenta (si falla el envío, el cambio ya quedó hecho)
+    try {
+      const dueno = await buscarPorId(registro.usuario_id);
+      if (dueno?.email) {
+        await enviarCorreo(
+          [dueno.email],
+          'Tu contraseña fue cambiada — InforumGo',
+          `<p>Hola ${escaparHtml(dueno.nombre)},</p>
+           <p>Te avisamos que la contraseña de tu cuenta de InforumGo fue cambiada.</p>
+           <p>Si fuiste tú, no tienes que hacer nada. <strong>Si no fuiste tú</strong>, avisa de inmediato a RRHH o al administrador del sistema.</p>`
+        );
+      }
+    } catch (errAviso) {
+      console.error('No se pudo enviar el aviso de cambio de contraseña:', errAviso);
+    }
 
     res.json({ mensaje: 'Tu contraseña se actualizó correctamente. Ya puedes iniciar sesión.' });
   } catch (err) {
