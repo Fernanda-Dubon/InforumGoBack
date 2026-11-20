@@ -16,6 +16,7 @@ const copiaModel = require('../models/copiaSolicitud.model');
 const { notaCopiaHtml, avisarResultadoACopiados } = require('../utils/copiasCorreo');
 
 const { fechaCorta } = require('../utils/formatoFecha');
+const { validarFechasNoFeriado } = require('../utils/feriadosSolicitud');
 const router = express.Router();
 
 function veTodaLaEmpresa(req) {
@@ -200,6 +201,10 @@ router.post('/', verificarToken, requierePermiso('vacaciones.crear'), async (req
     if (errorFechas) {
       return res.status(400).json({ mensaje: errorFechas });
     }
+    const errorFeriado = await validarFechasNoFeriado(fechaInicio, fechaFin);
+    if (errorFeriado) {
+      return res.status(400).json({ mensaje: errorFeriado });
+    }
     const errorAntelacion = validarAntelacionVacaciones(fechaInicio);
     if (errorAntelacion) {
       return res.status(400).json({ mensaje: errorAntelacion });
@@ -356,6 +361,10 @@ router.put('/:id', verificarToken, requierePermiso('vacaciones.editar'), async (
     const errorFechas = validarFechasLaborables(fechaInicio, fechaFin);
     if (errorFechas) {
       return res.status(400).json({ mensaje: errorFechas });
+    }
+    const errorFeriado = await validarFechasNoFeriado(fechaInicio, fechaFin);
+    if (errorFeriado) {
+      return res.status(400).json({ mensaje: errorFeriado });
     }
 
     const solicitud = await vacacionModel.buscarPorId(req.params.id);

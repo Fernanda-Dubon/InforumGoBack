@@ -14,6 +14,7 @@ const copiaModel = require('../models/copiaSolicitud.model');
 const { notaCopiaHtml, avisarResultadoACopiados } = require('../utils/copiasCorreo');
 
 const { fechaCorta } = require('../utils/formatoFecha');
+const { validarFechasNoFeriado } = require('../utils/feriadosSolicitud');
 const router = express.Router();
 
 const MOTIVOS_VALIDOS = ['Enfermedad', 'Familiar o Personal', 'Home Office', 'Especial', 'Sin Justificación', 'Sin goce de sueldo', 'Otro'];
@@ -177,6 +178,10 @@ router.post('/', verificarToken, requierePermiso('permisos.crear'), async (req, 
     if (errorFechas) {
       return res.status(400).json({ mensaje: errorFechas });
     }
+    const errorFeriado = await validarFechasNoFeriado(fechaInicio, fechaFin);
+    if (errorFeriado) {
+      return res.status(400).json({ mensaje: errorFeriado });
+    }
     const validacionHorario = validarHorarioPermiso(horaInicio, horaFin);
     if (validacionHorario.error) {
       return res.status(400).json({ mensaje: validacionHorario.error });
@@ -327,6 +332,10 @@ router.put('/:id', verificarToken, requierePermiso('permisos.editar'), async (re
     const errorFechas = validarFechasLaborables(fechaInicio, fechaFin);
     if (errorFechas) {
       return res.status(400).json({ mensaje: errorFechas });
+    }
+    const errorFeriado = await validarFechasNoFeriado(fechaInicio, fechaFin);
+    if (errorFeriado) {
+      return res.status(400).json({ mensaje: errorFeriado });
     }
     const validacionHorario = validarHorarioPermiso(horaInicio, horaFin);
     if (validacionHorario.error) {

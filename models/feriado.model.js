@@ -16,6 +16,12 @@ async function listarFechasEnRango(fechaInicio, fechaFin) {
   return new Set(rows.map(r => r.fecha.toISOString().substring(0, 10)));
 }
 
+// Feriados que caen exactamente en alguna de las fechas indicadas (AAAA-MM-DD), con su nombre.
+async function buscarEnFechas(fechas) {
+  const [rows] = await pool.query('SELECT fecha, nombre FROM feriados WHERE fecha IN (?)', [fechas]);
+  return rows;
+}
+
 async function crear(fecha, nombre) {
   const [result] = await pool.query('INSERT INTO feriados (fecha, nombre) VALUES (?, ?)', [fecha, nombre]);
   return result.insertId;
@@ -29,6 +35,7 @@ async function eliminar(id) {
 module.exports = { 
   listarTodos, 
   listarFechasEnRango, 
+  buscarEnFechas,
   crear, 
   eliminar 
 };

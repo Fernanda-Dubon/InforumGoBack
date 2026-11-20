@@ -16,6 +16,7 @@ const copiaModel = require('../models/copiaSolicitud.model');
 const { notaCopiaHtml, avisarResultadoACopiados } = require('../utils/copiasCorreo');
 
 const { fechaCorta } = require('../utils/formatoFecha');
+const { validarFechasNoFeriado } = require('../utils/feriadosSolicitud');
 const router = express.Router();
 
 const TIPOS_VALIDOS = ['Enfermedad', 'Accidente laboral', 'Accidente externo', 'Maternidad', 'Otro'];
@@ -231,6 +232,11 @@ router.post('/', verificarToken, requierePermiso('incapacidades.crear'), (req, r
         if (req.file) await eliminarEvidencia(req.file.filename);
         return res.status(400).json({ mensaje: errorFechas });
       }
+      const errorFeriado = await validarFechasNoFeriado(fechaInicio, fechaFin);
+      if (errorFeriado) {
+        if (req.file) await eliminarEvidencia(req.file.filename);
+        return res.status(400).json({ mensaje: errorFeriado });
+      }
 
       if (!req.file) {
         return res.status(400).json({ mensaje: 'Debes adjuntar la evidencia de la incapacidad (PDF o imagen)' });
@@ -407,6 +413,11 @@ router.put('/:id', verificarToken, requierePermiso('incapacidades.editar'), (req
       if (errorFechas) {
         if (req.file) await eliminarEvidencia(req.file.filename);
         return res.status(400).json({ mensaje: errorFechas });
+      }
+      const errorFeriado = await validarFechasNoFeriado(fechaInicio, fechaFin);
+      if (errorFeriado) {
+        if (req.file) await eliminarEvidencia(req.file.filename);
+        return res.status(400).json({ mensaje: errorFeriado });
       }
 
       const incapacidad = await incapacidadModel.buscarPorId(req.params.id);
