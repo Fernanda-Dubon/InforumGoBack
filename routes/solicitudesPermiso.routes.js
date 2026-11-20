@@ -13,6 +13,7 @@ const { enlaceFront, botonEnlaceHtml } = require('../utils/enlaces');
 const copiaModel = require('../models/copiaSolicitud.model');
 const { notaCopiaHtml, avisarResultadoACopiados } = require('../utils/copiasCorreo');
 
+const { fechaCorta } = require('../utils/formatoFecha');
 const router = express.Router();
 
 const MOTIVOS_VALIDOS = ['Enfermedad', 'Familiar o Personal', 'Home Office', 'Especial', 'Sin Justificación', 'Sin goce de sueldo', 'Otro'];
@@ -49,7 +50,7 @@ function puedeEliminarAjenas(req) {
 }
 
 function formatearFecha(fecha) {
-  return new Date(fecha).toISOString().substring(0, 10);
+  return fechaCorta(fecha); // DD/MM/AAAA
 }
 
 async function departamentosLideradosPor(usuarioId) {
@@ -215,7 +216,7 @@ router.post('/', verificarToken, requierePermiso('permisos.crear'), async (req, 
       destinatarios,
       `Nueva solicitud de permiso — ${empleado.nombre_completo}`,
       `<p><strong>${empleado.nombre_completo}</strong> (${empleado.departamento_nombre} / ${empleado.puesto_nombre}) solicitó un permiso.</p>
-       <p><strong>Del:</strong> ${fechaInicio} <strong>al:</strong> ${fechaFin}</p>
+       <p><strong>Del:</strong> ${fechaCorta(fechaInicio)} <strong>al:</strong> ${fechaCorta(fechaFin)}</p>
        <p><strong>Horario:</strong> ${horario}</p>
        <p><strong>Motivo:</strong> ${validacionMotivo.otro ? 'Otro: ' + escaparHtml(validacionMotivo.otro) : motivo}</p>
        <p>Ingresa a InforumGo para revisarla.</p>
@@ -279,7 +280,7 @@ router.put(
           [correoEmpleado],
           `Tu solicitud de permiso fue ${estado}`,
           `<p>Hola ${solicitud.nombre_completo},</p>
-           <p>Tu solicitud de permiso del <strong>${solicitud.fecha_inicio}</strong> al <strong>${solicitud.fecha_fin}</strong>
+           <p>Tu solicitud de permiso del <strong>${fechaCorta(solicitud.fecha_inicio)}</strong> al <strong>${fechaCorta(solicitud.fecha_fin)}</strong>
            fue <strong style="color:${colorEstado}">${estado}</strong>.</p>
            ${comentario ? `<p><strong>Comentario:</strong> ${comentario}</p>` : ''}
            <p>Ingresa a InforumGo para más detalles.</p>
@@ -391,7 +392,7 @@ router.delete('/:id', verificarToken, requierePermiso('permisos.eliminar'), asyn
           [correoEmpleado],
           'Tu solicitud de permiso fue eliminada',
           `<p>Hola ${solicitud.nombre_completo},</p>
-           <p>Tu solicitud de permiso del <strong>${solicitud.fecha_inicio}</strong> al <strong>${solicitud.fecha_fin}</strong> fue eliminada.</p>
+           <p>Tu solicitud de permiso del <strong>${fechaCorta(solicitud.fecha_inicio)}</strong> al <strong>${fechaCorta(solicitud.fecha_fin)}</strong> fue eliminada.</p>
            <p>Si tienes dudas sobre esto, contacta a RRHH.</p>
            ${botonEnlaceHtml(enlaceFront('/rrhh/permisos'), 'Ver mis solicitudes', 'verlas')}`
         );

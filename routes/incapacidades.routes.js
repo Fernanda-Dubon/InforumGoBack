@@ -15,6 +15,7 @@ const { enlaceFront, botonEnlaceHtml } = require('../utils/enlaces');
 const copiaModel = require('../models/copiaSolicitud.model');
 const { notaCopiaHtml, avisarResultadoACopiados } = require('../utils/copiasCorreo');
 
+const { fechaCorta } = require('../utils/formatoFecha');
 const router = express.Router();
 
 const TIPOS_VALIDOS = ['Enfermedad', 'Accidente laboral', 'Accidente externo', 'Maternidad', 'Otro'];
@@ -48,7 +49,7 @@ function puedeEliminarAjenas(req) {
 }
 
 function formatearFecha(fecha) {
-  return new Date(fecha).toISOString().substring(0, 10);
+  return fechaCorta(fecha); // DD/MM/AAAA
 }
 
 async function departamentosLideradosPor(usuarioId) {
@@ -281,7 +282,7 @@ router.post('/', verificarToken, requierePermiso('incapacidades.crear'), (req, r
         `<p><strong>${empleado.nombre_completo}</strong> (${empleado.departamento_nombre} / ${empleado.puesto_nombre}) registró una incapacidad.</p>
          <p><strong>Tipo:</strong> ${validacionTipo.otro ? 'Otro: ' + escaparHtml(validacionTipo.otro) : tipoIncapacidad}</p>
          ${numero ? `<p><strong>N.º de incapacidad:</strong> ${numero}</p>` : ''}
-         <p><strong>Del:</strong> ${fechaInicio} <strong>al:</strong> ${fechaFin}</p>
+         <p><strong>Del:</strong> ${fechaCorta(fechaInicio)} <strong>al:</strong> ${fechaCorta(fechaFin)}</p>
          <p><strong>Diagnóstico:</strong> ${diagnostico}</p>
          <p>Ingresa a InforumGo para revisar la evidencia adjunta.</p>
          ${notaCopiaHtml(copiados.usuarios)}
@@ -346,7 +347,7 @@ router.put(
           [correoEmpleado],
           `Tu incapacidad fue ${estado}`,
           `<p>Hola ${incapacidad.nombre_completo},</p>
-           <p>Tu incapacidad ${incapacidad.numero_incapacidad ? `N.º <strong>${incapacidad.numero_incapacidad}</strong> ` : ''}del <strong>${incapacidad.fecha_inicio}</strong> al <strong>${incapacidad.fecha_fin}</strong>
+           <p>Tu incapacidad ${incapacidad.numero_incapacidad ? `N.º <strong>${incapacidad.numero_incapacidad}</strong> ` : ''}del <strong>${fechaCorta(incapacidad.fecha_inicio)}</strong> al <strong>${fechaCorta(incapacidad.fecha_fin)}</strong>
            fue <strong style="color:${colorEstado}">${estado}</strong>.</p>
            ${comentario ? `<p><strong>Comentario:</strong> ${comentario}</p>` : ''}
            <p>Ingresa a InforumGo para más detalles.</p>
@@ -510,7 +511,7 @@ router.delete('/:id', verificarToken, requierePermiso('incapacidades.eliminar'),
           [correoEmpleado],
           'Tu incapacidad fue eliminada',
           `<p>Hola ${incapacidad.nombre_completo},</p>
-           <p>Tu incapacidad ${incapacidad.numero_incapacidad ? `N.º <strong>${incapacidad.numero_incapacidad}</strong> ` : ''}del <strong>${incapacidad.fecha_inicio}</strong> al <strong>${incapacidad.fecha_fin}</strong> fue eliminada.</p>
+           <p>Tu incapacidad ${incapacidad.numero_incapacidad ? `N.º <strong>${incapacidad.numero_incapacidad}</strong> ` : ''}del <strong>${fechaCorta(incapacidad.fecha_inicio)}</strong> al <strong>${fechaCorta(incapacidad.fecha_fin)}</strong> fue eliminada.</p>
            <p>Si tienes dudas sobre esto, contacta a RRHH.</p>
            ${botonEnlaceHtml(enlaceFront('/rrhh/incapacidades'), 'Ver mis incapacidades', 'verlas')}`
         );

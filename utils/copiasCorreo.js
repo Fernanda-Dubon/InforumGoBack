@@ -1,5 +1,6 @@
 // Correos para las personas copiadas en una solicitud (permiso, incapacidad o vacaciones).
 const { enlaceFront, botonEnlaceHtml } = require('./enlaces');
+const { fechaCorta } = require('./formatoFecha');
 
 function escaparHtml(texto) {
   return String(texto).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -25,7 +26,7 @@ async function avisarResultadoACopiados({ enviarCorreo, copiaModel }, datos) {
       copiados.map(c => c.email),
       `${datos.titulo} de ${datos.nombre} fue ${datos.estado}`,
       `<p>Estás en copia de esta solicitud.</p>
-       <p>${datos.titulo} de <strong>${escaparHtml(datos.nombre)}</strong> del <strong>${datos.fechaInicio}</strong> al <strong>${datos.fechaFin}</strong>
+       <p>${datos.titulo} de <strong>${escaparHtml(datos.nombre)}</strong> del <strong>${fechaCorta(datos.fechaInicio)}</strong> al <strong>${fechaCorta(datos.fechaFin)}</strong>
        fue <strong style="color:${colorEstado}">${datos.estado}</strong>.</p>
        ${datos.detalleHtml || ''}
        ${datos.comentario ? `<p><strong>Comentario:</strong> ${escaparHtml(datos.comentario)}</p>` : ''}

@@ -15,6 +15,7 @@ const { enlaceFront, botonEnlaceHtml } = require('../utils/enlaces');
 const copiaModel = require('../models/copiaSolicitud.model');
 const { notaCopiaHtml, avisarResultadoACopiados } = require('../utils/copiasCorreo');
 
+const { fechaCorta } = require('../utils/formatoFecha');
 const router = express.Router();
 
 function veTodaLaEmpresa(req) {
@@ -29,7 +30,7 @@ function puedeEliminarAjenas(req) {
 }
 
 function formatearFecha(fecha) {
-  return new Date(fecha).toISOString().substring(0, 10);
+  return fechaCorta(fecha); // DD/MM/AAAA
 }
 
 async function departamentosLideradosPor(usuarioId) {
@@ -246,7 +247,7 @@ router.post('/', verificarToken, requierePermiso('vacaciones.crear'), async (req
       destinatarios,
       `Nueva solicitud de vacaciones — ${empleado.nombre_completo}`,
       `<p><strong>${empleado.nombre_completo}</strong> (${empleado.departamento_nombre} / ${empleado.puesto_nombre}) solicitó vacaciones.</p>
-       <p><strong>Del:</strong> ${fechaInicio} <strong>al:</strong> ${fechaFin} (${diasSolicitados} días laborables)</p>
+       <p><strong>Del:</strong> ${fechaCorta(fechaInicio)} <strong>al:</strong> ${fechaCorta(fechaFin)} (${diasSolicitados} días laborables)</p>
        <p><strong>Saldo disponible antes de esta solicitud:</strong> ${saldo.diasDisponibles} días</p>
        <p>Ingresa a InforumGo para revisarla.</p>
        ${notaCopiaHtml(copiados.usuarios)}
@@ -314,9 +315,9 @@ router.put(
           [correoEmpleado],
           `Tu solicitud de vacaciones fue ${estado}`,
           `<p>Hola ${solicitud.nombre_completo},</p>
-           <p>Tu solicitud de vacaciones del <strong>${solicitud.fecha_inicio}</strong> al <strong>${solicitud.fecha_fin}</strong>
+           <p>Tu solicitud de vacaciones del <strong>${fechaCorta(solicitud.fecha_inicio)}</strong> al <strong>${fechaCorta(solicitud.fecha_fin)}</strong>
            (${solicitud.dias_solicitados} días) fue <strong style="color:${colorEstado}">${estado}</strong>.</p>
-           ${estado === 'Aprobado' ? `<p>Debes regresar a laborar el <strong>${solicitud.fecha_fin}</strong>.</p>` : ''}
+           ${estado === 'Aprobado' ? `<p>Debes regresar a laborar el <strong>${fechaCorta(solicitud.fecha_fin)}</strong>.</p>` : ''}
            ${comentario ? `<p><strong>Comentario:</strong> ${comentario}</p>` : ''}
            <p>Ingresa a InforumGo para más detalles.</p>
            ${botonEnlaceHtml(enlaceFront('/rrhh/vacaciones/' + req.params.id), 'Ver mi solicitud')}`
@@ -433,7 +434,7 @@ router.delete('/:id', verificarToken, requierePermiso('vacaciones.eliminar'), as
           [correoEmpleado],
           'Tu solicitud de vacaciones fue eliminada',
           `<p>Hola ${solicitud.nombre_completo},</p>
-           <p>Tu solicitud de vacaciones del <strong>${solicitud.fecha_inicio}</strong> al <strong>${solicitud.fecha_fin}</strong> fue eliminada.</p>
+           <p>Tu solicitud de vacaciones del <strong>${fechaCorta(solicitud.fecha_inicio)}</strong> al <strong>${fechaCorta(solicitud.fecha_fin)}</strong> fue eliminada.</p>
            <p>Si tienes dudas sobre esto, contacta a RRHH.</p>
            ${botonEnlaceHtml(enlaceFront('/rrhh/vacaciones'), 'Ver mis solicitudes', 'verlas')}`
         );

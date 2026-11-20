@@ -1,6 +1,7 @@
 const cron = require('node-cron'); 
 const vacacionModel = require('../models/vacaciones.model');
 const { enviarCorreo } = require('./mailer');
+const { fechaCorta } = require('./formatoFecha');
 const { aniversariosCompletos, diasCorrespondientesPeriodoActual, calcularSaldo, fechaUltimoAniversario } = require('./vacaciones.util');
 
 const DIAS_ANTES_DE_REGRESAR = 3; // avisa 3 días antes del regreso
@@ -68,8 +69,8 @@ async function revisarRegresosProximos() {
     if (destinatarios.length > 0) {
       await enviarCorreo(
         destinatarios,
-        `${solicitud.nombre_completo} regresa de vacaciones el ${solicitud.fecha_fin}`,
-        `<p><strong>${solicitud.nombre_completo}</strong> (${solicitud.departamento_nombre}) debe regresar a laborar el <strong>${solicitud.fecha_fin}</strong> (en ${DIAS_ANTES_DE_REGRESAR} días).</p>
+        `${solicitud.nombre_completo} regresa de vacaciones el ${fechaCorta(solicitud.fecha_fin)}`,
+        `<p><strong>${solicitud.nombre_completo}</strong> (${solicitud.departamento_nombre}) debe regresar a laborar el <strong>${fechaCorta(solicitud.fecha_fin)}</strong> (en ${DIAS_ANTES_DE_REGRESAR} días).</p>
          <p>Este es un recordatorio automático de InforumGo.</p>`
       );
     }

@@ -6,6 +6,7 @@ const departamentoModel = require('../models/departamento.model');
 const empleadoModel = require('../models/empleado.model');
 const disponibilidadModel = require('../models/disponibilidad.model');
 
+const { fechaCorta } = require('../utils/formatoFecha');
 const router = express.Router();
 
 function veTodaLaEmpresa(req) {
@@ -13,7 +14,7 @@ function veTodaLaEmpresa(req) {
 }
 
 function formatearFecha(fecha) {
-  return new Date(fecha).toISOString().substring(0, 10);
+  return fechaCorta(fecha); // DD/MM/AAAA
 }
 
 async function departamentosLideradosPor(usuarioId) {
