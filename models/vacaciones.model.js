@@ -1,5 +1,6 @@
 const pool = require('../db');
 const { calcularSaldo, fechaUltimoAniversario } = require('../utils/vacaciones.util');
+const ajusteModel = require('./vacacionesAjuste.model');
 
 async function crear(datos) {
   const [result] = await pool.query(
@@ -91,7 +92,8 @@ async function diasTomadosPeriodoActual(empleadoId, fechaDesde) {
 async function obtenerSaldoEmpleado(empleadoId, fechaIngreso, tipoEmpleado) {
   const ultimoAniv = fechaUltimoAniversario(fechaIngreso).toISOString().substring(0, 10);
   const diasTomados = await diasTomadosPeriodoActual(empleadoId, ultimoAniv);
-  return calcularSaldo(fechaIngreso, diasTomados, tipoEmpleado);
+  const diasRebajados = await ajusteModel.sumaVigente(empleadoId, ultimoAniv); // rebajas de la cuenta de vacaciones
+  return calcularSaldo(fechaIngreso, diasTomados, tipoEmpleado, new Date(), diasRebajados);
 }
 
 async function actualizarEstado(id, estado, revisadoPorUsuarioId, comentario) {

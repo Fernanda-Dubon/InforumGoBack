@@ -74,11 +74,12 @@ function diasCorrespondientesPeriodoActual(fechaIngreso, tipoEmpleado, fechaRefe
 }
 
 // Resumen completo del saldo de vacaciones de un empleado.
-function calcularSaldo(fechaIngreso, diasTomadosPeriodoActual, tipoEmpleado, fechaReferencia = new Date()) {
+// diasRebajados: días que RRHH rebajó manualmente del saldo en este período (cuenta de vacaciones).
+function calcularSaldo(fechaIngreso, diasTomadosPeriodoActual, tipoEmpleado, fechaReferencia = new Date(), diasRebajados = 0) {
   const diasFijos = diasFijosDeTipo(tipoEmpleado);
   const aniversarios = aniversariosCompletos(fechaIngreso, fechaReferencia);
   const diasCorrespondientes = diasCorrespondientesPeriodoActual(fechaIngreso, tipoEmpleado, fechaReferencia); 
-  const diasDisponibles = Math.max(0, diasCorrespondientes - diasTomadosPeriodoActual); //Nunca son menor que 0
+  const diasDisponibles = Math.max(0, diasCorrespondientes - diasTomadosPeriodoActual - diasRebajados); //Nunca son menor que 0
   const fechaProximoAniv = proximoAniversario(fechaIngreso, fechaReferencia);
   const diasQueGanaraProximoAniversario = diasFijos != null ? diasFijos : diasPorAniversario(aniversarios + 1); //proximo aniversario
 
@@ -86,6 +87,7 @@ function calcularSaldo(fechaIngreso, diasTomadosPeriodoActual, tipoEmpleado, fec
     aniversariosCumplidos: aniversarios,
     diasCorrespondientes,   // los del período vigente (ya no acumulado)
     diasTomados: diasTomadosPeriodoActual,
+    diasRebajados,          // rebajados manualmente por RRHH (cuenta de vacaciones) en este período
     diasDisponibles,        // lo que puede solicitar HOY
     fechaProximoAniversario: fechaProximoAniv.toISOString().substring(0, 10), //convierte un objeto date a un sting con 10 caracteres
     diasQueGanaraProximoAniversario,
