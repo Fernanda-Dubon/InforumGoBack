@@ -10,6 +10,7 @@ const disponibilidadModel = require('../models/disponibilidad.model');
 const { obtenerEmpleadoDeUsuario } = require('../models/usuario.model');
 const { enviarCorreo } = require('../utils/mailer');
 const { fechaEsHoyOFutura } = require('../utils/validarFechas');
+const { validarAntelacionVacaciones } = require('../utils/antelacionVacaciones');
 const { enlaceFront, botonEnlaceHtml } = require('../utils/enlaces');
 const copiaModel = require('../models/copiaSolicitud.model');
 const { notaCopiaHtml, avisarResultadoACopiados } = require('../utils/copiasCorreo');
@@ -198,6 +199,10 @@ router.post('/', verificarToken, requierePermiso('vacaciones.crear'), async (req
     if (errorFechas) {
       return res.status(400).json({ mensaje: errorFechas });
     }
+    const errorAntelacion = validarAntelacionVacaciones(fechaInicio);
+    if (errorAntelacion) {
+      return res.status(400).json({ mensaje: errorAntelacion });
+    }
 
     const empleado = await obtenerEmpleadoDeUsuario(req.usuario.id);
     if (!empleado) {
@@ -362,6 +367,15 @@ router.put('/:id', verificarToken, requierePermiso('vacaciones.editar'), async (
     const empleado = await obtenerEmpleadoDeUsuario(req.usuario.id);
     if (!empleado || empleado.id !== solicitud.empleado_id) {
       return res.status(403).json({ mensaje: 'Solo puedes editar tus propias solicitudes' });
+    }
+
+    // La antelación mínima aplica si se cambia la fecha de inicio (corregir solo el motivo o la fecha fin no se bloquea)
+    const inicioActual = new Date(solicitud.fecha_inicio).toISOString().substring(0, 10);
+    if (String(fechaInicio).substring(0, 10) !== inicioActual) {
+      const errorAntelacion = validarAntelacionVacaciones(fechaInicio);
+      if (errorAntelacion) {
+        return res.status(400).json({ mensaje: errorAntelacion });
+      }
     }
 
     const feriadosEnRango = await feriadoModel.listarFechasEnRango(fechaInicio, fechaFin);
