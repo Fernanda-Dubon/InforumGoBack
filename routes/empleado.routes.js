@@ -8,6 +8,7 @@ const multer = require('multer');
 const XLSX = require('xlsx');
 const ExcelJS = require('exceljs');
 const { TIPOS_EMPLEADO } = require('../utils/vacaciones.util');
+const { PAISES, PAIS_POR_DEFECTO, normalizarPais, regexTelefono, formatoTelefono } = require('../utils/paises.util');
 
 const router = express.Router();
 
@@ -26,17 +27,17 @@ function validarCamposObligatorios(body) {
 const REGEX_CORREO = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 // Formatos estandarizados:
-//   Teléfono:  +504 9999-8888   (opcional)
-//   Identidad: 1111-2222-33333
-const REGEX_TELEFONO = /^\+504 \d{4}-\d{4}$/;
+//   Teléfono:  +504 9999-8888 (Honduras) o +502 9999-8888 (Guatemala)   (opcional)
+//   Identidad: 1111-2222-33333   (igual en ambos países)
 const REGEX_IDENTIDAD = /^\d{4}-\d{4}-\d{5}$/;
 
-const MSG_TELEFONO = 'El teléfono debe tener el formato +504 9999-8888';
 const MSG_IDENTIDAD = 'La identidad debe tener el formato 1111-2222-33333';
+const MSG_PAIS = `El país debe ser ${PAISES.map(p => `"${p}"`).join(' o ')}`;
+const mensajeTelefono = (pais) => `El teléfono debe tener el formato ${formatoTelefono(pais)}`;
 
-function esTelefonoValido(valor) {
+function esTelefonoValido(valor, pais) {
   if (!valor) return true; // el teléfono es opcional
-  return REGEX_TELEFONO.test(valor);
+  return regexTelefono(pais).test(valor);
 }
 
 function esIdentidadValida(valor) {
@@ -136,7 +137,8 @@ router.get('/plantilla-importacion', verificarToken, requierePermiso('empleados.
       { header: 'Puesto', key: 'puesto', width: 22 },
       { header: 'Fecha de Ingreso', key: 'fechaIngreso', width: 16 },
       { header: 'Dirección', key: 'direccion', width: 30 },
-      { header: 'Tipo de Empleado', key: 'tipoEmpleado', width: 18 }
+      { header: 'Tipo de Empleado', key: 'tipoEmpleado', width: 18 },
+      { header: 'País', key: 'pais', width: 14 }
     ];
 
     const filaEncabezado = ws.getRow(1);
@@ -153,8 +155,9 @@ router.get('/plantilla-importacion', verificarToken, requierePermiso('empleados.
 
     // Notas con el formato requerido (se ven al pasar el cursor sobre el encabezado)
     ws.getCell('B1').note = 'Formato: 1111-2222-33333\n(4, 4 y 5 dígitos separados por guiones)';
-    ws.getCell('D1').note = 'Formato: +504 9999-8888\n(opcional; con +504, un espacio y un guion)';
+    ws.getCell('D1').note = 'Formato: +504 9999-8888 (Honduras) o +502 9999-8888 (Guatemala)\n(opcional; el código debe coincidir con el país, seguido de un espacio y un guion)';
     ws.getCell('L1').note = 'Planilla: vacaciones según el Código del Trabajo.\nServicio: 15 días de vacaciones.';
+    ws.getCell('M1').note = 'Honduras o Guatemala.\nDefine el código del teléfono (+504 o +502).\nSi se deja vacío, se toma Honduras.';
 
     for (let fila = 2; fila <= 200; fila++) {
       ws.getCell(`F${fila}`).dataValidation = {
@@ -168,6 +171,9 @@ router.get('/plantilla-importacion', verificarToken, requierePermiso('empleados.
       };
       ws.getCell(`L${fila}`).dataValidation = {
         type: 'list', allowBlank: true, formulae: ['"Planilla,Servicio"']
+      };
+      ws.getCell(`M${fila}`).dataValidation = {
+        type: 'list', allowBlank: true, formulae: [`"${PAISES.join(',')}"`]
       };
     }
 
@@ -202,11 +208,18 @@ router.post('/', verificarToken, requierePermiso('empleados.crear'), async (req,
       return res.status(400).json({ mensaje: `El campo "${campoFaltante}" es obligatorio` });
     }
 
+    // País: si no se indica se toma Honduras (como se validaba hasta ahora)
+    const paisIndicado = normalizarPais(req.body.pais);
+    if (paisIndicado === null) {
+      return res.status(400).json({ mensaje: MSG_PAIS });
+    }
+    const pais = paisIndicado || PAIS_POR_DEFECTO;
+
     if (!esIdentidadValida(req.body.identidad)) {
       return res.status(400).json({ mensaje: MSG_IDENTIDAD });
     }
-    if (!esTelefonoValido(req.body.telefono)) {
-      return res.status(400).json({ mensaje: MSG_TELEFONO });
+    if (!esTelefonoValido(req.body.telefono, pais)) {
+      return res.status(400).json({ mensaje: mensajeTelefono(pais) });
     }
     if (!esCorreoValido(req.body.correo)) {
       return res.status(400).json({ mensaje: 'El correo electrónico no es válido' });
@@ -236,7 +249,7 @@ router.post('/', verificarToken, requierePermiso('empleados.crear'), async (req,
     }
 
     const codigo = await empleadoModel.siguienteCodigo();
-    const id = await empleadoModel.crear({ ...req.body, tipoEmpleado, codigo });
+    const id = await empleadoModel.crear({ ...req.body, tipoEmpleado, pais, codigo });
 
     res.status(201).json({ id, codigo, mensaje: 'Empleado creado correctamente' });
   } catch (err) {
@@ -295,9 +308,17 @@ router.post('/importar', verificarToken, requierePermiso('empleados.crear'), (re
             continue;
           }
 
+          // País (opcional en el Excel): vacío = Honduras. Define el código del teléfono.
+          const paisFila = normalizarPais(fila['País']);
+          if (paisFila === null) {
+            errores.push({ fila: numeroFila, mensaje: `El país "${String(fila['País']).trim()}" no es válido (debe ser Honduras o Guatemala)` });
+            continue;
+          }
+          const pais = paisFila || PAIS_POR_DEFECTO;
+
           const telefonoFila = String(fila['Teléfono'] || '').trim();
-          if (!esTelefonoValido(telefonoFila)) {
-            errores.push({ fila: numeroFila, mensaje: MSG_TELEFONO });
+          if (!esTelefonoValido(telefonoFila, pais)) {
+            errores.push({ fila: numeroFila, mensaje: mensajeTelefono(pais) });
             continue;
           }
 
@@ -346,6 +367,7 @@ router.post('/importar', verificarToken, requierePermiso('empleados.crear'), (re
             codigo,
             nombreCompleto,
             identidad,
+            pais,
             correo: String(fila['Correo'] || '').trim() || null,
             telefono: String(fila['Teléfono'] || '').trim() || null,
             fechaNacimiento: convertirFecha(fila['Fecha de Nacimiento']),
@@ -386,11 +408,22 @@ router.put('/:id', verificarToken, requierePermiso('empleados.editar'), async (r
       return res.status(400).json({ mensaje: `El campo "${campoFaltante}" es obligatorio` });
     }
 
+    // País: si no se indica se conserva el que ya tiene el empleado
+    const paisIndicado = normalizarPais(req.body.pais);
+    if (paisIndicado === null) {
+      return res.status(400).json({ mensaje: MSG_PAIS });
+    }
+    const empleadoActual = await empleadoModel.buscarPorId(req.params.id);
+    if (!empleadoActual) {
+      return res.status(404).json({ mensaje: 'Empleado no encontrado' });
+    }
+    const pais = paisIndicado || empleadoActual.pais || PAIS_POR_DEFECTO;
+
     if (!esIdentidadValida(req.body.identidad)) {
       return res.status(400).json({ mensaje: MSG_IDENTIDAD });
     }
-    if (!esTelefonoValido(req.body.telefono)) {
-      return res.status(400).json({ mensaje: MSG_TELEFONO });
+    if (!esTelefonoValido(req.body.telefono, pais)) {
+      return res.status(400).json({ mensaje: mensajeTelefono(pais) });
     }
     if (!esCorreoValido(req.body.correo)) {
       return res.status(400).json({ mensaje: 'El correo electrónico no es válido' });
@@ -414,11 +447,7 @@ router.put('/:id', verificarToken, requierePermiso('empleados.editar'), async (r
       return res.status(400).json({ mensaje: 'El puesto seleccionado no pertenece al departamento seleccionado' });
     }
 
-    if (!(await empleadoModel.buscarPorId(req.params.id))) {
-      return res.status(404).json({ mensaje: 'Empleado no encontrado' });
-    }
-
-    await empleadoModel.actualizar(req.params.id, { ...req.body, tipoEmpleado });
+    await empleadoModel.actualizar(req.params.id, { ...req.body, tipoEmpleado, pais });
     res.json({ mensaje: 'Empleado actualizado correctamente' });
   } catch (err) {
     if (err.code === 'ER_DUP_ENTRY') {

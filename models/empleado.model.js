@@ -2,7 +2,7 @@ const pool = require('../db');
 
 async function listarTodos() {
   const [rows] = await pool.query(
-    `SELECT e.id, e.codigo, e.nombre_completo, e.identidad, e.correo, e.telefono,
+    `SELECT e.id, e.codigo, e.nombre_completo, e.identidad, e.pais, e.correo, e.telefono,
             e.fecha_nacimiento, e.genero, e.estado_civil, e.fecha_ingreso,
             e.direccion, e.activo, e.creado_en,
             e.departamento_id, d.nombre AS departamento_nombre,
@@ -17,7 +17,7 @@ async function listarTodos() {
 
 async function buscarPorId(id) {
   const [rows] = await pool.query(
-    `SELECT e.id, e.codigo, e.nombre_completo, e.identidad, e.correo, e.telefono,
+    `SELECT e.id, e.codigo, e.nombre_completo, e.identidad, e.pais, e.correo, e.telefono,
             e.fecha_nacimiento, e.genero, e.estado_civil, e.fecha_ingreso,
             e.direccion, e.activo, e.creado_en,
             e.departamento_id, d.nombre AS departamento_nombre,
@@ -61,11 +61,11 @@ async function siguienteCodigo() {
 async function crear(datos) {
   const [result] = await pool.query(
     `INSERT INTO empleados
-      (codigo, nombre_completo, identidad, correo, telefono, fecha_nacimiento,
+      (codigo, nombre_completo, identidad, pais, correo, telefono, fecha_nacimiento,
        genero, estado_civil, departamento_id, puesto_id, tipo_empleado, fecha_ingreso, direccion, activo)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
     [
-      datos.codigo, datos.nombreCompleto, datos.identidad, datos.correo || null, datos.telefono || null,
+      datos.codigo, datos.nombreCompleto, datos.identidad, datos.pais || 'Honduras', datos.correo || null, datos.telefono || null,
       datos.fechaNacimiento || null, datos.genero, datos.estadoCivil,
       datos.departamentoId, datos.puestoId, datos.tipoEmpleado, datos.fechaIngreso, datos.direccion || null
     ]
@@ -76,12 +76,12 @@ async function crear(datos) {
 async function actualizar(id, datos) {
   await pool.query(
     `UPDATE empleados SET
-      codigo = ?, nombre_completo = ?, identidad = ?, correo = ?, telefono = ?,
+      codigo = ?, nombre_completo = ?, identidad = ?, pais = ?, correo = ?, telefono = ?,
       fecha_nacimiento = ?, genero = ?, estado_civil = ?, departamento_id = ?,
       puesto_id = ?, tipo_empleado = ?, fecha_ingreso = ?, direccion = ?
      WHERE id = ?`,
     [
-      datos.codigo, datos.nombreCompleto, datos.identidad, datos.correo || null, datos.telefono || null,
+      datos.codigo, datos.nombreCompleto, datos.identidad, datos.pais || 'Honduras', datos.correo || null, datos.telefono || null,
       datos.fechaNacimiento || null, datos.genero, datos.estadoCivil,
       datos.departamentoId, datos.puestoId, datos.tipoEmpleado, datos.fechaIngreso, datos.direccion || null,
       id
