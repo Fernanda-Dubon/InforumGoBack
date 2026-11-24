@@ -17,6 +17,7 @@ const { notaCopiaHtml, avisarResultadoACopiados } = require('../utils/copiasCorr
 
 const { fechaCorta } = require('../utils/formatoFecha');
 const { validarFechasNoFeriado } = require('../utils/feriadosSolicitud');
+const { normalizarMedioDia, textoDiasSolicitados } = require('../utils/vacaciones.util');
 const router = express.Router();
 
 function veTodaLaEmpresa(req) {
@@ -220,6 +221,17 @@ function contarDiasLaborables(fechaInicio, fechaFin, feriadosSet = new Set()) {
   return total;
 }
 
+// Medio día: solo para UN día (inicio = fin) y 'AM' (mañana) o 'PM' (tarde). Sin valor = día(s) completo(s).
+// Devuelve { error } si no es válido, o { medioDia } ('AM' | 'PM' | undefined).
+function validarMedioDia(valor, fechaInicio, fechaFin) {
+  const medioDia = normalizarMedioDia(valor);
+  if (medioDia === null) return { error: 'El medio día debe ser AM (mañana) o PM (tarde)' };
+  if (medioDia && String(fechaInicio).substring(0, 10) !== String(fechaFin).substring(0, 10)) {
+    return { error: 'El medio día solo se puede solicitar para un solo día: la fecha de inicio y la de fin deben ser iguales' };
+  }
+  return { medioDia };
+}
+
 router.post('/', verificarToken, requierePermiso('vacaciones.crear'), async (req, res) => {
   try {
     const { fechaInicio, fechaFin, motivo, copiarA } = req.body;
@@ -251,6 +263,11 @@ router.post('/', verificarToken, requierePermiso('vacaciones.crear'), async (req
     if (errorAntelacion) {
       return res.status(400).json({ mensaje: errorAntelacion });
     }
+    const verMedioDia = validarMedioDia(req.body.medioDia, fechaInicio, fechaFin);
+    if (verMedioDia.error) {
+      return res.status(400).json({ mensaje: verMedioDia.error });
+    }
+    const medioDia = verMedioDia.medioDia;
 
     const empleado = await obtenerEmpleadoDeUsuario(req.usuario.id);
     if (!empleado) {
@@ -259,7 +276,7 @@ router.post('/', verificarToken, requierePermiso('vacaciones.crear'), async (req
 
     const empleadoCompleto = await empleadoModel.buscarPorId(empleado.id);
     const feriadosEnRango = await feriadoModel.listarFechasEnRango(fechaInicio, fechaFin);
-    const diasSolicitados = contarDiasLaborables(fechaInicio, fechaFin, feriadosEnRango);
+    const diasSolicitados = medioDia ? 0.5 : contarDiasLaborables(fechaInicio, fechaFin, feriadosEnRango);
     const saldo = await vacacionModel.obtenerSaldoEmpleado(empleado.id, empleadoCompleto.fecha_ingreso, empleadoCompleto.tipo_empleado);
 
     if (diasSolicitados > saldo.diasDisponibles) {
@@ -280,6 +297,7 @@ router.post('/', verificarToken, requierePermiso('vacaciones.crear'), async (req
       fechaInicio,
       fechaFin,
       diasSolicitados,
+      medioDia,
       motivo,
       creadoPorUsuarioId: req.usuario.id
     });
@@ -294,7 +312,7 @@ router.post('/', verificarToken, requierePermiso('vacaciones.crear'), async (req
       destinatarios,
       `Nueva solicitud de vacaciones — ${empleado.nombre_completo}`,
       `<p><strong>${empleado.nombre_completo}</strong> (${empleado.departamento_nombre} / ${empleado.puesto_nombre}) solicitó vacaciones.</p>
-       <p><strong>Del:</strong> ${fechaCorta(fechaInicio)} <strong>al:</strong> ${fechaCorta(fechaFin)} (${diasSolicitados} días laborables)</p>
+       <p><strong>Del:</strong> ${fechaCorta(fechaInicio)} <strong>al:</strong> ${fechaCorta(fechaFin)} (${medioDia ? textoDiasSolicitados(diasSolicitados, medioDia) : `${diasSolicitados} días laborables`})</p>
        <p><strong>Saldo disponible antes de esta solicitud:</strong> ${saldo.diasDisponibles} días</p>
        <p>Ingresa a InforumGo para revisarla.</p>
        ${notaCopiaHtml(copiados.usuarios)}
@@ -363,7 +381,7 @@ router.put(
           `Tu solicitud de vacaciones fue ${estado}`,
           `<p>Hola ${solicitud.nombre_completo},</p>
            <p>Tu solicitud de vacaciones del <strong>${fechaCorta(solicitud.fecha_inicio)}</strong> al <strong>${fechaCorta(solicitud.fecha_fin)}</strong>
-           (${solicitud.dias_solicitados} días) fue <strong style="color:${colorEstado}">${estado}</strong>.</p>
+           (${textoDiasSolicitados(solicitud.dias_solicitados, solicitud.medio_dia)}) fue <strong style="color:${colorEstado}">${estado}</strong>.</p>
            ${estado === 'Aprobado' ? `<p>Debes regresar a laborar el <strong>${fechaCorta(solicitud.fecha_fin)}</strong>.</p>` : ''}
            ${comentario ? `<p><strong>Comentario:</strong> ${comentario}</p>` : ''}
            <p>Ingresa a InforumGo para más detalles.</p>
@@ -376,7 +394,7 @@ router.put(
         tipo: 'vacaciones', solicitudId: req.params.id, ruta: '/rrhh/vacaciones/' + req.params.id,
         titulo: 'La solicitud de vacaciones', nombre: solicitud.nombre_completo,
         fechaInicio: solicitud.fecha_inicio, fechaFin: solicitud.fecha_fin, estado, comentario,
-        detalleHtml: `<p><strong>Días laborables:</strong> ${solicitud.dias_solicitados}</p>`
+        detalleHtml: `<p><strong>Días laborables:</strong> ${solicitud.medio_dia ? textoDiasSolicitados(solicitud.dias_solicitados, solicitud.medio_dia) : solicitud.dias_solicitados}</p>`
       });
 
       res.json({ mensaje: `Solicitud ${estado.toLowerCase()} correctamente` });
@@ -430,8 +448,15 @@ router.put('/:id', verificarToken, requierePermiso('vacaciones.editar'), async (
       }
     }
 
+    // Medio día: si no se envía, la solicitud queda de día(s) completo(s)
+    const verMedioDia = validarMedioDia(req.body.medioDia, fechaInicio, fechaFin);
+    if (verMedioDia.error) {
+      return res.status(400).json({ mensaje: verMedioDia.error });
+    }
+    const medioDia = verMedioDia.medioDia;
+
     const feriadosEnRango = await feriadoModel.listarFechasEnRango(fechaInicio, fechaFin);
-    const diasSolicitados = contarDiasLaborables(fechaInicio, fechaFin, feriadosEnRango);
+    const diasSolicitados = medioDia ? 0.5 : contarDiasLaborables(fechaInicio, fechaFin, feriadosEnRango);
     const saldo = await vacacionModel.obtenerSaldoEmpleado(empleado.id, solicitud.fecha_ingreso, solicitud.tipo_empleado);
     if (diasSolicitados > saldo.diasDisponibles) {
       return res.status(400).json({
@@ -448,7 +473,7 @@ router.put('/:id', verificarToken, requierePermiso('vacaciones.editar'), async (
       });
     }
 
-    await vacacionModel.actualizar(req.params.id, { fechaInicio, fechaFin, diasSolicitados, motivo });
+    await vacacionModel.actualizar(req.params.id, { fechaInicio, fechaFin, diasSolicitados, medioDia, motivo });
     res.json({ mensaje: 'Solicitud actualizada correctamente' });
   } catch (err) {
     console.error(err);

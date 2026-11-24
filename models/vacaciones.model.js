@@ -5,9 +5,9 @@ const ajusteModel = require('./vacacionesAjuste.model');
 async function crear(datos) {
   const [result] = await pool.query(
     `INSERT INTO solicitudes_vacaciones
-      (empleado_id, fecha_inicio, fecha_fin, dias_solicitados, motivo, creado_por_usuario_id)
-     VALUES (?, ?, ?, ?, ?, ?)`,
-    [datos.empleadoId, datos.fechaInicio, datos.fechaFin, datos.diasSolicitados, datos.motivo || null, datos.creadoPorUsuarioId]
+      (empleado_id, fecha_inicio, fecha_fin, dias_solicitados, medio_dia, motivo, creado_por_usuario_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    [datos.empleadoId, datos.fechaInicio, datos.fechaFin, datos.diasSolicitados, datos.medioDia || null, datos.motivo || null, datos.creadoPorUsuarioId]
   );
   return result.insertId;
 }
@@ -120,9 +120,9 @@ async function actualizarEstado(id, estado, revisadoPorUsuarioId, comentario) {
 async function actualizar(id, datos) {
   await pool.query(
     `UPDATE solicitudes_vacaciones
-     SET fecha_inicio = ?, fecha_fin = ?, dias_solicitados = ?, motivo = ?
+     SET fecha_inicio = ?, fecha_fin = ?, dias_solicitados = ?, medio_dia = ?, motivo = ?
      WHERE id = ?`,
-    [datos.fechaInicio, datos.fechaFin, datos.diasSolicitados, datos.motivo || null, id]
+    [datos.fechaInicio, datos.fechaFin, datos.diasSolicitados, datos.medioDia || null, datos.motivo || null, id]
   );
 }
 

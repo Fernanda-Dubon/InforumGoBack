@@ -50,6 +50,32 @@ function diasServicioPrimerAnio(meses) {
   return tramo ? tramo.dias : 0;
 }
 
+// ---- Medio día de vacaciones ----
+// Una solicitud de UN solo día puede ser de medio día: 'AM' (mañana) o 'PM' (tarde); cuenta 0.5 día.
+// Los días se manejan en múltiplos de 0.5 (1, 1.5, 2, ...).
+const MEDIOS_DIA = ['AM', 'PM'];
+
+// 'AM' / 'PM' (acepta minúsculas). Sin valor -> undefined (día completo); valor que no es AM ni PM -> null (inválido).
+function normalizarMedioDia(valor) {
+  if (valor === undefined || valor === null || String(valor).trim() === '') return undefined;
+  const v = String(valor).trim().toUpperCase();
+  return MEDIOS_DIA.includes(v) ? v : null;
+}
+
+function textoMedioDia(medioDia) {
+  return medioDia === 'AM' ? 'mañana' : medioDia === 'PM' ? 'tarde' : '';
+}
+
+// Cómo se escriben los días en los correos: "3 días" o "medio día (mañana)".
+function textoDiasSolicitados(dias, medioDia) {
+  return medioDia ? `medio día (${textoMedioDia(medioDia)})` : `${dias} días`;
+}
+
+// ¿Es una cantidad de días válida para rebajar? Mayor o igual a 0.5 y en pasos de 0.5 (1, 1.5, 2...).
+function esCantidadDeDiasValida(n) {
+  return Number.isFinite(n) && n >= 0.5 && Number.isInteger(n * 2);
+}
+
 // Días fijos según el tipo de empleado (null = usa la tabla por antigüedad)
 function diasFijosDeTipo(tipoEmpleado) {
   return tipoEmpleado === 'servicio' ? DIAS_VACACIONES_SERVICIO : null;
@@ -197,6 +223,11 @@ module.exports = {
   TIPOS_EMPLEADO,
   DIAS_VACACIONES_SERVICIO,
   PERIODOS_ACUMULABLES,
+  MEDIOS_DIA,
+  normalizarMedioDia,
+  textoMedioDia,
+  textoDiasSolicitados,
+  esCantidadDeDiasValida,
   mesesCompletos,
   diasServicioPrimerAnio,
   diasFijosDeTipo,

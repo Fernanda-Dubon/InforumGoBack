@@ -27,6 +27,7 @@ const pool = mysql.createPool({
   password: process.env.DB_PASSWORD,
   database: process.env.DB_NAME,
   ssl: construirSSL(), //Función para conexión segura
+  decimalNumbers: true, //Las columnas DECIMAL (días de vacaciones con medio día, ej. 2.5) llegan como número y no como texto "2.5"
   waitForConnections: true, //Para que la petición espere una conexión disponible en lugar de fallar
   connectionLimit: 10, //Conexiones simultaneas disponibles
   queueLimit: 0 //La fila de espera no tiene limite

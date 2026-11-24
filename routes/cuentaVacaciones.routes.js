@@ -5,7 +5,7 @@ const requierePermiso = require('../middleware/requierePermiso');
 const empleadoModel = require('../models/empleado.model');
 const vacacionModel = require('../models/vacaciones.model');
 const ajusteModel = require('../models/vacacionesAjuste.model');
-const { fechaUltimoAniversario } = require('../utils/vacaciones.util');
+const { fechaUltimoAniversario, esCantidadDeDiasValida } = require('../utils/vacaciones.util');
 
 // "Cuenta de vacaciones": rebajar días de vacaciones disponibles de uno, varios o todos los empleados,
 // dejando registro (quién, a quién, cuántos días y por qué). Todo exige el permiso cuenta_vacaciones.gestionar.
@@ -61,8 +61,9 @@ router.post('/rebajar', verificarToken, requierePermiso(PERMISO), async (req, re
     }
 
     const cantidad = Number(dias);
-    if (dias === undefined || dias === null || dias === '' || !Number.isInteger(cantidad) || cantidad < 1) {
-      return res.status(400).json({ mensaje: 'Los días a rebajar deben ser un número entero mayor que 0' });
+    // Se puede rebajar medio día: la cantidad debe ser mayor o igual a 0.5 y en pasos de 0.5 (1, 1.5, 2...)
+    if (dias === undefined || dias === null || dias === '' || !esCantidadDeDiasValida(cantidad)) {
+      return res.status(400).json({ mensaje: 'Los días a rebajar deben ser mayores que 0 y enteros o con medio día (por ejemplo 1 o 1.5)' });
     }
 
     const texto = String(comentario || '').trim();
