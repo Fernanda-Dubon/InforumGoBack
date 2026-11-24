@@ -1,5 +1,5 @@
 const pool = require('../db');
-const { calcularSaldo, fechaUltimoAniversario } = require('../utils/vacaciones.util');
+const { calcularSaldo, fechaUltimoAniversario, fechaInicioVentana } = require('../utils/vacaciones.util');
 const ajusteModel = require('./vacacionesAjuste.model');
 
 async function crear(datos) {
@@ -74,9 +74,9 @@ async function buscarPorId(id) {
   return rows[0];
 }
 
-// Suma de días ya APROBADOS para un empleado, solo del período vigente
-// (desde su último aniversario cumplido). Lo tomado en períodos anteriores
-// ya no se resta: no se acumula.
+// Suma de días ya APROBADOS para un empleado desde `fechaDesde` (inclusive):
+// el último aniversario (período vigente) o, en planilla, el aniversario anterior
+// (período anterior + vigente, porque sus vacaciones se acumulan por 2 períodos).
 async function diasTomadosPeriodoActual(empleadoId, fechaDesde) {
   const [rows] = await pool.query(
     `SELECT COALESCE(SUM(dias_solicitados), 0) AS total
@@ -88,12 +88,24 @@ async function diasTomadosPeriodoActual(empleadoId, fechaDesde) {
 }
 
 // Arma el saldo completo de un empleado: necesita su fecha_ingreso y el
-// tipo de empleado ('planilla' usa la tabla por antigüedad, 'servicio' tiene 15 días fijos).
+// tipo de empleado ('planilla' usa la tabla por antigüedad y acumula 2 períodos,
+// 'servicio' tiene 15 días fijos sin acumular).
 async function obtenerSaldoEmpleado(empleadoId, fechaIngreso, tipoEmpleado) {
-  const ultimoAniv = fechaUltimoAniversario(fechaIngreso).toISOString().substring(0, 10);
-  const diasTomados = await diasTomadosPeriodoActual(empleadoId, ultimoAniv);
-  const diasRebajados = await ajusteModel.sumaVigente(empleadoId, ultimoAniv); // rebajas de la cuenta de vacaciones
-  return calcularSaldo(fechaIngreso, diasTomados, tipoEmpleado, new Date(), diasRebajados);
+  const ahora = new Date();
+  const inicioPeriodo = fechaUltimoAniversario(fechaIngreso, ahora).toISOString().substring(0, 10);
+  const inicioVentana = fechaInicioVentana(fechaIngreso, tipoEmpleado, ahora).toISOString().substring(0, 10);
+
+  // Lo tomado y lo rebajado desde el inicio de la ventana del saldo (período vigente, y el anterior en planilla)
+  const diasTomados = await diasTomadosPeriodoActual(empleadoId, inicioVentana);
+  const diasRebajados = await ajusteModel.sumaDesde(empleadoId, inicioVentana); // rebajas de la cuenta de vacaciones
+
+  // Solo del período vigente (para la proyección al próximo aniversario); si la ventana es el mismo período, son los mismos valores
+  const mismoPeriodo = inicioVentana === inicioPeriodo;
+  const periodoActual = {
+    diasTomados: mismoPeriodo ? diasTomados : await diasTomadosPeriodoActual(empleadoId, inicioPeriodo),
+    diasRebajados: mismoPeriodo ? diasRebajados : await ajusteModel.sumaVigente(empleadoId, inicioPeriodo)
+  };
+  return calcularSaldo(fechaIngreso, diasTomados, tipoEmpleado, ahora, diasRebajados, periodoActual);
 }
 
 async function actualizarEstado(id, estado, revisadoPorUsuarioId, comentario) {

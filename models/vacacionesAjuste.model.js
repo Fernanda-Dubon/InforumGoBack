@@ -15,6 +15,18 @@ async function sumaVigente(empleadoId, periodoInicio) {
   return Number(rows[0].total);
 }
 
+// Total de días rebajados (sin contar las anuladas) en los períodos que empezaron desde `desde` (inclusive).
+// Se usa para planilla, cuyo saldo acumula el período anterior y el vigente.
+async function sumaDesde(empleadoId, desde) {
+  const [rows] = await pool.query(
+    `SELECT COALESCE(SUM(dias), 0) AS total
+     FROM vacaciones_ajustes
+     WHERE empleado_id = ? AND periodo_inicio >= ? AND anulado = 0`,
+    [empleadoId, desde]
+  );
+  return Number(rows[0].total);
+}
+
 // Inserta varias rebajas de una sola vez (una sola sentencia: o se guardan todas o ninguna).
 // filas: [{ lote, empleadoId, dias, comentario, periodoInicio, registradoPorUsuarioId }]
 async function crearVarias(filas) {
@@ -60,4 +72,4 @@ async function anular(id, usuarioId) {
   return result.affectedRows > 0;
 }
 
-module.exports = { sumaVigente, crearVarias, listar, buscarPorId, anular };
+module.exports = { sumaVigente, sumaDesde, crearVarias, listar, buscarPorId, anular };

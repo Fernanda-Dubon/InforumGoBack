@@ -2,7 +2,7 @@ const cron = require('node-cron');
 const vacacionModel = require('../models/vacaciones.model');
 const { enviarCorreo } = require('./mailer');
 const { fechaCorta } = require('./formatoFecha');
-const { aniversariosCompletos, diasCorrespondientesPeriodoActual, calcularSaldo, fechaUltimoAniversario } = require('./vacaciones.util');
+const { aniversariosCompletos, diasCorrespondientesPeriodoActual } = require('./vacaciones.util');
 
 const DIAS_ANTES_DE_REGRESAR = 3; // avisa 3 días antes del regreso
 
@@ -30,9 +30,8 @@ async function revisarAniversarios() {
     if (empleado.ultimo_aviso_aniversario === hoy) continue; //Evita aviso duplicado
 
     const diasGanados = diasCorrespondientesPeriodoActual(empleado.fecha_ingreso, empleado.tipo_empleado); //Cuantos días ganó (según su tipo de empleado)
-    const ultimoAniv = fechaUltimoAniversario(empleado.fecha_ingreso).toISOString().substring(0, 10); //Obtiene la fecha de inicio del periodo vigente
-    const diasTomados = await vacacionModel.diasTomadosPeriodoActual(empleado.id, ultimoAniv); //Cuando días se ha tomado desde esa fecha
-    const saldo = calcularSaldo(empleado.fecha_ingreso, diasTomados, empleado.tipo_empleado); 
+    // Saldo completo (incluye lo tomado, las rebajas de la cuenta de vacaciones y, en planilla, lo acumulado del período anterior)
+    const saldo = await vacacionModel.obtenerSaldoEmpleado(empleado.id, empleado.fecha_ingreso, empleado.tipo_empleado);
 
     const correoEmpleado = await vacacionModel.obtenerCorreoUsuarioDelEmpleado(empleado.id); 
     const correoJefe = await vacacionModel.obtenerCorreoJefeDeEmpleado(empleado.id);
@@ -46,7 +45,7 @@ async function revisarAniversarios() {
         `${empleado.nombre_completo} cumplió un nuevo año de vacaciones`,
         `<p><strong>${empleado.nombre_completo}</strong> (${empleado.departamento_nombre}) cumplió hoy su aniversario N.º ${aniversarios} en la empresa.</p>
          <p>Ganó <strong>${diasGanados} días</strong> nuevos de vacaciones.</p>
-         <p>Saldo total disponible ahora: <strong>${saldo.diasDisponibles} días</strong>.</p>
+         <p>Saldo total disponible ahora: <strong>${saldo.diasDisponibles} días</strong>${saldo.diasAcumulados > 0 ? ` (incluye ${saldo.diasAcumulados} días acumulados del período anterior, que ya no se podrán acumular más allá del próximo aniversario)` : ''}.</p>
          <p>Ingresa a InforumGo para gestionar su solicitud cuando corresponda.</p>`
       );
     }
