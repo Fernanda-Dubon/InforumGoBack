@@ -90,6 +90,48 @@ router.get('/saldo/:empleadoId', verificarToken, requierePermiso('vacaciones.ver
   }
 });
 
+// GET /api/vacaciones/equipo -> lista del equipo con sus días de vacaciones disponibles (solo lectura).
+// Quien lidera departamentos ve a los empleados activos de esos departamentos (incluido él mismo si pertenece a uno);
+// quien tiene "general.ver_toda_empresa" ve a todos los empleados activos. El filtro lo hace el servidor.
+// IMPORTANTE: va ANTES de GET /:id, o Express confunde "equipo" con un ID de solicitud.
+router.get('/equipo', verificarToken, requierePermiso('vacaciones.ver_equipo'), async (req, res) => {
+  try {
+    let empleados;
+    if (veTodaLaEmpresa(req)) {
+      empleados = await empleadoModel.listarActivosPorDepartamentos(null);
+    } else {
+      const idsLiderados = await departamentosLideradosPor(req.usuario.id);
+      empleados = await empleadoModel.listarActivosPorDepartamentos(idsLiderados);
+    }
+
+    const filas = await Promise.all(empleados.map(async e => {
+      const saldo = await vacacionModel.obtenerSaldoEmpleado(e.id, e.fecha_ingreso, e.tipo_empleado);
+      return {
+        id: e.id,
+        codigo: e.codigo,
+        nombre_completo: e.nombre_completo,
+        departamento_id: e.departamento_id,
+        departamento_nombre: e.departamento_nombre,
+        puesto_nombre: e.puesto_nombre,
+        tipo_empleado: e.tipo_empleado,
+        fecha_ingreso: e.fecha_ingreso,
+        aniversariosCumplidos: saldo.aniversariosCumplidos,
+        diasCorrespondientes: saldo.diasCorrespondientes,
+        diasAcumulados: saldo.diasAcumulados,
+        diasTomados: saldo.diasTomados,
+        diasRebajados: saldo.diasRebajados,
+        diasDisponibles: saldo.diasDisponibles,
+        diasPorVencer: saldo.diasPorVencer,
+        fechaVencimiento: saldo.fechaProximoAniversario
+      };
+    }));
+    res.json(filas);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ mensaje: 'Error al obtener los días de vacaciones del equipo' });
+  }
+});
+
 router.get('/', verificarToken, requierePermiso('vacaciones.ver'), async (req, res) => {
   try {
     if (veTodaLaEmpresa(req)) {

@@ -164,10 +164,16 @@ function calcularSaldo(fechaIngreso, diasTomados, tipoEmpleado, fechaReferencia 
   //  - planilla: lo que no se use del período vigente se acumula al nuevo período
   //    (el período anterior ya no cuenta, pasó de los 2 años).
   let proyeccion = diasQueGanaraProximoAniversario;
+  // Días que se pierden en el próximo aniversario si no se toman antes (sin contar solicitudes nuevas):
+  //  - servicio: todo lo que le quede, porque cada aniversario reinicia el saldo.
+  //  - planilla: lo que no sea del período vigente (los días del período anterior ya no se acumulan más).
+  let diasPorVencer = diasDisponibles;
   if (acumulable) {
     const tomadosActual = periodoActual.diasTomados ?? diasTomados;
     const rebajadosActual = periodoActual.diasRebajados ?? diasRebajados;
     proyeccion = Math.max(0, diasPeriodoActual + diasQueGanaraProximoAniversario - tomadosActual - rebajadosActual);
+    const seQuedaDelPeriodoActual = Math.max(0, diasPeriodoActual - tomadosActual - rebajadosActual);
+    diasPorVencer = Math.max(0, diasDisponibles - seQuedaDelPeriodoActual);
   }
 
   return {
@@ -180,6 +186,7 @@ function calcularSaldo(fechaIngreso, diasTomados, tipoEmpleado, fechaReferencia 
     diasTomados,            // aprobados desde el inicio de la ventana
     diasRebajados,          // rebajados manualmente por RRHH (cuenta de vacaciones) desde el inicio de la ventana
     diasDisponibles,        // lo que puede solicitar HOY
+    diasPorVencer,          // de los disponibles, los que se pierden en el próximo aniversario si no se toman (fecha: fechaProximoAniversario)
     fechaProximoAniversario: fechaProximoAniv.toISOString().substring(0, 10), //convierte un objeto date a un sting con 10 caracteres
     diasQueGanaraProximoAniversario,
     proyeccionDisponiblesProximoAniversario: proyeccion

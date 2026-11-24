@@ -15,6 +15,24 @@ async function listarTodos() {
   return rows;
 }
 
+// Empleados ACTIVOS de los departamentos indicados (para la lista de vacaciones del equipo).
+// departamentoIds = null -> de toda la empresa; [] -> ninguno.
+async function listarActivosPorDepartamentos(departamentoIds) {
+  if (Array.isArray(departamentoIds) && departamentoIds.length === 0) return [];
+  const filtro = Array.isArray(departamentoIds) ? 'AND e.departamento_id IN (?)' : '';
+  const [rows] = await pool.query(
+    `SELECT e.id, e.codigo, e.nombre_completo, e.fecha_ingreso, e.tipo_empleado,
+            e.departamento_id, d.nombre AS departamento_nombre, p.nombre AS puesto_nombre
+     FROM empleados e
+     JOIN departamentos d ON d.id = e.departamento_id
+     JOIN puestos p ON p.id = e.puesto_id
+     WHERE e.activo = 1 ${filtro}
+     ORDER BY e.nombre_completo`,
+    Array.isArray(departamentoIds) ? [departamentoIds] : []
+  );
+  return rows;
+}
+
 async function buscarPorId(id) {
   const [rows] = await pool.query(
     `SELECT e.id, e.codigo, e.nombre_completo, e.identidad, e.pais, e.correo, e.telefono,
@@ -112,6 +130,7 @@ async function listarDisponibles(usuarioIdActual) {
 
 module.exports = {
   listarTodos,
+  listarActivosPorDepartamentos,
   buscarPorId,
   buscarPorCodigo,
   buscarPorIdentidad,
