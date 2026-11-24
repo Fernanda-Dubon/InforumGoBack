@@ -13,11 +13,42 @@
 // antiguo (que ya pasó de los 2 años) se pierde.
 //
 // Empleados de tipo "servicio": 15 días fijos en vez de la tabla por antigüedad
-// y SIN acumular (cada aniversario reinicia el saldo).
+// y SIN acumular (cada aniversario reinicia el saldo). Durante su PRIMER año
+// (antes de cumplir 12 meses) los días disponibles dependen de los meses cumplidos:
+//
+//   menos de 2 meses -> 0 días
+//   de 2 a 5 meses   -> 5 días
+//   de 6 a 8 meses   -> 10 días
+//   de 9 a 11 meses  -> 12 días
+//   12 meses (1.er aniversario) en adelante -> 15 días
+//
+// Las vacaciones tomadas y las rebajas de la cuenta de vacaciones del primer año
+// restan de esos días, como en cualquier otro período.
 
 const TIPOS_EMPLEADO = ['planilla', 'servicio'];
 const DIAS_VACACIONES_SERVICIO = 15;
 const PERIODOS_ACUMULABLES = 2; // cuántos períodos consecutivos se pueden acumular (planilla)
+
+// Servicio, primer año: desde cuántos meses cumplidos corresponden cuántos días (de mayor a menor)
+const TRAMOS_PRIMER_ANIO_SERVICIO = [
+  { desdeMeses: 9, dias: 12 },
+  { desdeMeses: 6, dias: 10 },
+  { desdeMeses: 2, dias: 5 }
+];
+
+// Meses completos que lleva laborando el empleado a la fecha dada (un mes se cuenta al llegar al mismo día del mes de ingreso).
+function mesesCompletos(fechaIngreso, fechaReferencia = new Date()) {
+  const ingreso = new Date(fechaIngreso);
+  let meses = (fechaReferencia.getFullYear() - ingreso.getFullYear()) * 12 + (fechaReferencia.getMonth() - ingreso.getMonth());
+  if (fechaReferencia.getDate() < ingreso.getDate()) meses -= 1;
+  return Math.max(0, meses);
+}
+
+// Días disponibles de un empleado de servicio que aún no cumple su primer año, según sus meses cumplidos.
+function diasServicioPrimerAnio(meses) {
+  const tramo = TRAMOS_PRIMER_ANIO_SERVICIO.find(t => meses >= t.desdeMeses);
+  return tramo ? tramo.dias : 0;
+}
 
 // Días fijos según el tipo de empleado (null = usa la tabla por antigüedad)
 function diasFijosDeTipo(tipoEmpleado) {
@@ -96,7 +127,10 @@ function fechaInicioVentana(fechaIngreso, tipoEmpleado, fechaReferencia = new Da
 function diasCorrespondientesPeriodoActual(fechaIngreso, tipoEmpleado, fechaReferencia = new Date()) {
   const diasFijos = diasFijosDeTipo(tipoEmpleado);
   const aniversarios = aniversariosCompletos(fechaIngreso, fechaReferencia);
-  if (aniversarios < 1) return 0; //Sin derecho
+  if (aniversarios < 1) {
+    // Primer año: planilla aún sin derecho; servicio según los meses cumplidos (5, 10 o 12 días)
+    return diasFijos != null ? diasServicioPrimerAnio(mesesCompletos(fechaIngreso, fechaReferencia)) : 0;
+  }
   if (diasFijos != null) return diasFijos; //Servicio: 15 fijos
   return diasPorAniversario(aniversarios);
 }
@@ -138,7 +172,8 @@ function calcularSaldo(fechaIngreso, diasTomados, tipoEmpleado, fechaReferencia 
 
   return {
     aniversariosCumplidos: aniversarios,
-    acumulable,             // true = planilla: las vacaciones se acumulan por 2 períodos consecutivos
+    mesesCumplidos: mesesCompletos(fechaIngreso, fechaReferencia),
+    acumulable,            // true = planilla: las vacaciones se acumulan por 2 períodos consecutivos
     diasPeriodoActual,      // los que corresponden al período vigente
     diasAcumulados,         // los del período anterior que se acumulan (0 si no aplica)
     diasCorrespondientes,   // período vigente + acumulados del período anterior
@@ -155,6 +190,8 @@ module.exports = {
   TIPOS_EMPLEADO,
   DIAS_VACACIONES_SERVICIO,
   PERIODOS_ACUMULABLES,
+  mesesCompletos,
+  diasServicioPrimerAnio,
   diasFijosDeTipo,
   diasPorAniversario,
   aniversariosCompletos,
