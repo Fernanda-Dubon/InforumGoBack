@@ -10,7 +10,7 @@ const disponibilidadModel = require('../models/disponibilidad.model');
 const { obtenerEmpleadoDeUsuario } = require('../models/usuario.model');
 const { enviarCorreo } = require('../utils/mailer');
 const { fechaEsHoyOFutura } = require('../utils/validarFechas');
-const { validarAntelacionVacaciones } = require('../utils/antelacionVacaciones');
+const { validarAntelacionVacaciones, fechaHoyHonduras } = require('../utils/antelacionVacaciones');
 const { enlaceFront, botonEnlaceHtml } = require('../utils/enlaces');
 const copiaModel = require('../models/copiaSolicitud.model');
 const { notaCopiaHtml, avisarResultadoACopiados } = require('../utils/copiasCorreo');
@@ -404,6 +404,158 @@ router.put(
     }
   }
 );
+
+// ---- Cancelar o acortar vacaciones YA APROBADAS (permiso vacaciones.cancelar) ----
+// Los días se devuelven solos: el saldo solo suma las solicitudes Aprobadas. Una cancelada deja de verse en el calendario,
+// en el panel del jefe y en los recordatorios (todos miran solo las aprobadas) y libera las fechas para otras solicitudes.
+const MAX_MOTIVO = 500;
+const REGEX_FECHA_ISO = /^\d{4}-\d{2}-\d{2}$/;
+const aISO = (f) => (f instanceof Date ? f.toISOString() : String(f)).substring(0, 10);
+
+// Reglas comunes de cancelar y acortar. Devuelve { solicitud, inicio, fin, hoy } o { error: { status, mensaje } }.
+async function validarGestionDeAprobada(req) {
+  const motivo = String(req.body.motivo || '').trim();
+  if (!motivo) return { error: { status: 400, mensaje: 'El motivo es obligatorio' } };
+  if (motivo.length > MAX_MOTIVO) return { error: { status: 400, mensaje: `El motivo no puede pasar de ${MAX_MOTIVO} caracteres` } };
+
+  const solicitud = await vacacionModel.buscarPorId(req.params.id);
+  if (!solicitud) return { error: { status: 404, mensaje: 'Solicitud no encontrada' } };
+
+  if (solicitud.creado_por_usuario_id === req.usuario.id) {
+    return { error: { status: 403, mensaje: 'No puedes cancelar ni acortar tus propias vacaciones. Debe hacerlo otro usuario de RRHH o Administración.' } };
+  }
+  if (!veTodaLaEmpresa(req)) {
+    const idsLiderados = await departamentosLideradosPor(req.usuario.id);
+    if (!idsLiderados.includes(solicitud.departamento_id)) {
+      return { error: { status: 403, mensaje: 'Solo puedes gestionar vacaciones de empleados de tu propio departamento' } };
+    }
+  }
+  if (solicitud.estado !== 'Aprobado') {
+    return { error: { status: 409, mensaje: 'Solo se pueden cancelar o acortar vacaciones que están aprobadas' } };
+  }
+
+  const hoy = fechaHoyHonduras();
+  const inicio = aISO(solicitud.fecha_inicio);
+  const fin = aISO(solicitud.fecha_fin);
+  if (fin < hoy) {
+    return { error: { status: 409, mensaje: 'No se puede cancelar ni acortar una solicitud de vacaciones que ya terminó' } };
+  }
+  return { solicitud, motivo, inicio, fin, hoy };
+}
+
+// Correos de la cancelación / acortamiento: empleado, jefe, RRHH y personas copiadas. Nunca impide la operación.
+async function avisarCambioDeVacaciones({ solicitud, asunto, titulo, detalleHtml, motivo, estadoCopiados }) {
+  try {
+    const correoEmpleado = await vacacionModel.obtenerCorreoUsuarioDelEmpleado(solicitud.empleado_id);
+    const correoJefe = await vacacionModel.obtenerCorreoJefeDeEmpleado(solicitud.empleado_id);
+    const correosRRHH = await vacacionModel.obtenerCorreosRRHH();
+    const destinatarios = [...new Set([correoEmpleado, correoJefe, ...correosRRHH].filter(Boolean))];
+    const motivoHtml = String(motivo).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    if (destinatarios.length > 0) {
+      await enviarCorreo(
+        destinatarios,
+        asunto,
+        `<p>${titulo}</p>
+         ${detalleHtml}
+         <p><strong>Motivo:</strong> ${motivoHtml}</p>
+         ${botonEnlaceHtml(enlaceFront('/rrhh/vacaciones/' + solicitud.id), 'Ver solicitud')}`
+      );
+    }
+    await avisarResultadoACopiados({ enviarCorreo, copiaModel }, {
+      tipo: 'vacaciones', solicitudId: solicitud.id, ruta: '/rrhh/vacaciones/' + solicitud.id,
+      titulo: 'La solicitud de vacaciones', nombre: solicitud.nombre_completo,
+      fechaInicio: solicitud.fecha_inicio, fechaFin: solicitud.fecha_fin, estado: estadoCopiados, comentario: motivo, detalleHtml
+    });
+  } catch (err) {
+    console.error('No se pudo avisar el cambio de vacaciones:', err.message);
+  }
+}
+
+// PUT /api/vacaciones/:id/cancelar  { motivo } -> cancela las vacaciones aprobadas que todavía no empiezan
+router.put('/:id/cancelar', verificarToken, requierePermiso('vacaciones.cancelar'), async (req, res) => {
+  try {
+    const v = await validarGestionDeAprobada(req);
+    if (v.error) return res.status(v.error.status).json({ mensaje: v.error.mensaje });
+    const { solicitud, motivo, inicio, hoy } = v;
+
+    if (inicio < hoy) {
+      return res.status(409).json({
+        mensaje: 'Estas vacaciones ya empezaron, por lo que no se pueden cancelar completas. Usa "Acortar" para devolver los días que no se tomarán.'
+      });
+    }
+
+    const cancelada = await vacacionModel.cancelar(solicitud.id, req.usuario.id, motivo);
+    if (!cancelada) {
+      return res.status(409).json({ mensaje: 'La solicitud cambió de estado mientras la gestionabas. Recarga la página.' });
+    }
+
+    await avisarCambioDeVacaciones({
+      solicitud, motivo, estadoCopiados: 'Cancelada',
+      asunto: `Vacaciones canceladas — ${solicitud.nombre_completo}`,
+      titulo: `Las vacaciones de <strong>${solicitud.nombre_completo}</strong> del <strong>${fechaCorta(solicitud.fecha_inicio)}</strong> al <strong>${fechaCorta(solicitud.fecha_fin)}</strong> fueron <strong style="color:#E15B5B">canceladas</strong>.`,
+      detalleHtml: `<p><strong>Días devueltos al saldo:</strong> ${solicitud.dias_solicitados}</p>`
+    });
+
+    res.json({ mensaje: 'Vacaciones canceladas: los días se devolvieron al saldo del empleado', diasDevueltos: Number(solicitud.dias_solicitados) });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ mensaje: 'Error al cancelar las vacaciones' });
+  }
+});
+
+// PUT /api/vacaciones/:id/acortar  { nuevaFechaFin, motivo } -> la nueva fecha fin es el último día que sí se toma
+router.put('/:id/acortar', verificarToken, requierePermiso('vacaciones.cancelar'), async (req, res) => {
+  try {
+    const v = await validarGestionDeAprobada(req);
+    if (v.error) return res.status(v.error.status).json({ mensaje: v.error.mensaje });
+    const { solicitud, motivo, inicio, fin } = v;
+
+    if (solicitud.medio_dia) {
+      return res.status(409).json({ mensaje: 'Una solicitud de medio día no se puede acortar. Si no se va a tomar, cancélala.' });
+    }
+
+    const nuevaFin = String(req.body.nuevaFechaFin || '').substring(0, 10);
+    if (!REGEX_FECHA_ISO.test(nuevaFin)) {
+      return res.status(400).json({ mensaje: 'Indica el último día que sí se toma' });
+    }
+    if (nuevaFin < inicio || nuevaFin >= fin) {
+      return res.status(400).json({
+        mensaje: 'El último día que se toma debe estar entre la fecha de inicio y el día anterior a la fecha fin actual'
+      });
+    }
+    const errorFechas = validarFechasLaborables(inicio, nuevaFin);
+    if (errorFechas) return res.status(400).json({ mensaje: errorFechas });
+    const errorFeriado = await validarFechasNoFeriado(inicio, nuevaFin);
+    if (errorFeriado) return res.status(400).json({ mensaje: errorFeriado });
+
+    const feriadosEnRango = await feriadoModel.listarFechasEnRango(inicio, nuevaFin);
+    const diasNuevos = contarDiasLaborables(inicio, nuevaFin, feriadosEnRango);
+    const diasDevueltos = Number(solicitud.dias_solicitados) - diasNuevos;
+    if (diasDevueltos <= 0) {
+      return res.status(400).json({ mensaje: 'Con esa fecha no se devuelve ningún día. Elige un día anterior.' });
+    }
+
+    const acortada = await vacacionModel.acortar(solicitud.id, { fechaFin: nuevaFin, dias: diasNuevos, usuarioId: req.usuario.id, motivo });
+    if (!acortada) {
+      return res.status(409).json({ mensaje: 'La solicitud cambió de estado mientras la gestionabas. Recarga la página.' });
+    }
+
+    await avisarCambioDeVacaciones({
+      solicitud: { ...solicitud, fecha_fin: nuevaFin }, motivo, estadoCopiados: 'Acortada',
+      asunto: `Vacaciones acortadas — ${solicitud.nombre_completo}`,
+      titulo: `Las vacaciones de <strong>${solicitud.nombre_completo}</strong> fueron <strong style="color:#E15B5B">acortadas</strong>: ahora son del <strong>${fechaCorta(solicitud.fecha_inicio)}</strong> al <strong>${fechaCorta(nuevaFin)}</strong> (antes, hasta el ${fechaCorta(solicitud.fecha_fin)}).`,
+      detalleHtml: `<p><strong>Días que se toman:</strong> ${diasNuevos} — <strong>Días devueltos al saldo:</strong> ${diasDevueltos}</p>`
+    });
+
+    res.json({
+      mensaje: `Vacaciones acortadas: se devolvieron ${diasDevueltos} día(s) al saldo del empleado`,
+      diasDevueltos, diasTomados: diasNuevos, fechaFin: nuevaFin
+    });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ mensaje: 'Error al acortar las vacaciones' });
+  }
+});
 
 router.put('/:id', verificarToken, requierePermiso('vacaciones.editar'), async (req, res) => {
   try {

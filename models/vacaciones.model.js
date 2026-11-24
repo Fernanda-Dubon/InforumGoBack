@@ -62,12 +62,15 @@ async function listarPorEmpleado(empleadoId) {
 async function buscarPorId(id) {
   const [rows] = await pool.query(
     `SELECT v.*, e.nombre_completo, e.codigo, e.departamento_id, e.fecha_ingreso,
-            d.nombre AS departamento_nombre, e.tipo_empleado, p.nombre AS puesto_nombre, ur.nombre AS revisado_por_nombre
+            d.nombre AS departamento_nombre, e.tipo_empleado, p.nombre AS puesto_nombre, ur.nombre AS revisado_por_nombre,
+            uc.nombre AS cancelado_por_nombre, ua.nombre AS acortado_por_nombre
      FROM solicitudes_vacaciones v
      JOIN empleados e ON e.id = v.empleado_id
      JOIN departamentos d ON d.id = e.departamento_id
      JOIN puestos p ON p.id = e.puesto_id
      LEFT JOIN usuarios ur ON ur.id = v.revisado_por_usuario_id
+     LEFT JOIN usuarios uc ON uc.id = v.cancelado_por_usuario_id
+     LEFT JOIN usuarios ua ON ua.id = v.acortado_por_usuario_id
      WHERE v.id = ?`,
     [id]
   );
@@ -115,6 +118,34 @@ async function actualizarEstado(id, estado, revisadoPorUsuarioId, comentario) {
      WHERE id = ?`,
     [estado, revisadoPorUsuarioId, comentario || null, id]
   );
+}
+
+// Cancela una solicitud APROBADA: deja de contar como días tomados (el saldo solo suma las aprobadas), así que los días se devuelven.
+// Devuelve true si se canceló; false si ya no estaba Aprobada (por ejemplo, otra persona la cambió antes).
+async function cancelar(id, usuarioId, motivo) {
+  const [r] = await pool.query(
+    `UPDATE solicitudes_vacaciones
+     SET estado = 'Cancelada', cancelado_por_usuario_id = ?, cancelado_en = NOW(), motivo_cancelacion = ?
+     WHERE id = ? AND estado = 'Aprobado'`,
+    [usuarioId, motivo, id]
+  );
+  return r.affectedRows > 0;
+}
+
+// Acorta una solicitud APROBADA: cambia la fecha fin y los días, y devuelve el resto. Guarda la fecha fin y los días
+// ORIGINALES (solo la primera vez, aunque se acorte varias veces). Las dos primeras asignaciones leen el valor anterior
+// porque MySQL evalúa el SET de izquierda a derecha.
+async function acortar(id, { fechaFin, dias, usuarioId, motivo }) {
+  const [r] = await pool.query(
+    `UPDATE solicitudes_vacaciones
+     SET fecha_fin_original = COALESCE(fecha_fin_original, fecha_fin),
+         dias_originales = COALESCE(dias_originales, dias_solicitados),
+         fecha_fin = ?, dias_solicitados = ?,
+         acortado_por_usuario_id = ?, acortado_en = NOW(), motivo_acortamiento = ?
+     WHERE id = ? AND estado = 'Aprobado'`,
+    [fechaFin, dias, usuarioId, motivo, id]
+  );
+  return r.affectedRows > 0;
 }
 
 async function actualizar(id, datos) {
@@ -208,6 +239,8 @@ module.exports = {
   diasTomadosPeriodoActual,
   obtenerSaldoEmpleado,
   actualizarEstado,
+  cancelar,
+  acortar,
   actualizar,
   eliminar,
   obtenerCorreoUsuarioDelEmpleado,
