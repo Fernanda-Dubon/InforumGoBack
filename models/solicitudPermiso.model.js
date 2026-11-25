@@ -47,7 +47,7 @@ async function listarPorDepartamentos(departamentoIds) {
 async function listarPorEmpleado(empleadoId) {
   const [rows] = await pool.query(
     `SELECT s.*, e.nombre_completo, e.codigo, d.nombre AS departamento_nombre, p.nombre AS puesto_nombre,
-            ur.nombre AS revisado_por_nombre
+            ur.nombre AS revisado_por_nombre, uc.nombre AS cancelado_por_nombre
      FROM solicitudes_permiso s
      JOIN empleados e ON e.id = s.empleado_id
      JOIN departamentos d ON d.id = e.departamento_id
@@ -63,16 +63,29 @@ async function listarPorEmpleado(empleadoId) {
 async function buscarPorId(id) {
   const [rows] = await pool.query(
     `SELECT s.*, e.nombre_completo, e.codigo, e.departamento_id, d.nombre AS departamento_nombre, p.nombre AS puesto_nombre,
-            ur.nombre AS revisado_por_nombre
+            ur.nombre AS revisado_por_nombre, uc.nombre AS cancelado_por_nombre
      FROM solicitudes_permiso s
      JOIN empleados e ON e.id = s.empleado_id
      JOIN departamentos d ON d.id = e.departamento_id
      JOIN puestos p ON p.id = e.puesto_id
      LEFT JOIN usuarios ur ON ur.id = s.revisado_por_usuario_id
+     LEFT JOIN usuarios uc ON uc.id = s.cancelado_por_usuario_id
      WHERE s.id = ?`,
     [id]
   );
   return rows[0];
+}
+
+// Cancela (revierte) una solicitud APROBADA, solo para dejar historial: no devuelve días ni cambia saldos.
+// Devuelve true si se canceló; false si ya no estaba Aprobada (por ejemplo, otra persona la cambió antes).
+async function cancelar(id, usuarioId, motivo) {
+  const [r] = await pool.query(
+    `UPDATE solicitudes_permiso
+     SET estado = 'Cancelada', cancelado_por_usuario_id = ?, cancelado_en = NOW(), motivo_cancelacion = ?
+     WHERE id = ? AND estado = 'Aprobado'`,
+    [usuarioId, motivo, id]
+  );
+  return r.affectedRows > 0;
 }
 
 async function actualizarEstado(id, estado, revisadoPorUsuarioId, comentario) {
@@ -138,6 +151,7 @@ module.exports = {
   listarPorEmpleado,
   buscarPorId,
   actualizarEstado,
+  cancelar,
   obtenerCorreoUsuarioDelEmpleado,
   obtenerCorreoJefeDeEmpleado,
   obtenerCorreosRRHH,

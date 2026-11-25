@@ -53,7 +53,7 @@ async function listarPorDepartamentos(departamentoIds) {
 async function listarPorEmpleado(empleadoId) {
   const [rows] = await pool.query(
     `SELECT i.*, e.nombre_completo, e.codigo, d.nombre AS departamento_nombre, p.nombre AS puesto_nombre,
-            ur.nombre AS revisado_por_nombre
+            ur.nombre AS revisado_por_nombre, uc.nombre AS cancelado_por_nombre
      FROM incapacidades i
      JOIN empleados e ON e.id = i.empleado_id
      JOIN departamentos d ON d.id = e.departamento_id
@@ -85,16 +85,29 @@ async function buscarPorNumeroYEmpleado(empleadoId, numeroIncapacidad, excluirId
 async function buscarPorId(id) {
   const [rows] = await pool.query(
     `SELECT i.*, e.nombre_completo, e.codigo, e.departamento_id, d.nombre AS departamento_nombre, p.nombre AS puesto_nombre,
-            ur.nombre AS revisado_por_nombre
+            ur.nombre AS revisado_por_nombre, uc.nombre AS cancelado_por_nombre
      FROM incapacidades i
      JOIN empleados e ON e.id = i.empleado_id
      JOIN departamentos d ON d.id = e.departamento_id
      JOIN puestos p ON p.id = e.puesto_id
      LEFT JOIN usuarios ur ON ur.id = i.revisado_por_usuario_id
+     LEFT JOIN usuarios uc ON uc.id = i.cancelado_por_usuario_id
      WHERE i.id = ?`,
     [id]
   );
   return rows[0];
+}
+
+// Cancela (revierte) una solicitud APROBADA, solo para dejar historial: no devuelve días ni cambia saldos.
+// Devuelve true si se canceló; false si ya no estaba Aprobada (por ejemplo, otra persona la cambió antes).
+async function cancelar(id, usuarioId, motivo) {
+  const [r] = await pool.query(
+    `UPDATE incapacidades
+     SET estado = 'Cancelada', cancelado_por_usuario_id = ?, cancelado_en = NOW(), motivo_cancelacion = ?
+     WHERE id = ? AND estado = 'Aprobado'`,
+    [usuarioId, motivo, id]
+  );
+  return r.affectedRows > 0;
 }
 
 async function actualizarEstado(id, estado, revisadoPorUsuarioId, comentario) {
@@ -178,6 +191,7 @@ module.exports = {
   buscarPorNumeroYEmpleado,
   buscarPorId,
   actualizarEstado,
+  cancelar,
   actualizar,
   eliminar,
   obtenerCorreoUsuarioDelEmpleado,

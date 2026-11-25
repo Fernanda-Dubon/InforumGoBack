@@ -14,6 +14,7 @@ const { fechaEsHoyOFutura } = require('../utils/validarFechas');
 const { enlaceFront, botonEnlaceHtml } = require('../utils/enlaces');
 const copiaModel = require('../models/copiaSolicitud.model');
 const { notaCopiaHtml, avisarResultadoACopiados } = require('../utils/copiasCorreo');
+const { avisarCancelacion } = require('../utils/avisoCancelacion');
 
 const { fechaCorta } = require('../utils/formatoFecha');
 const { validarFechasNoFeriado } = require('../utils/feriadosSolicitud');
@@ -375,6 +376,51 @@ router.put(
     }
   }
 );
+
+// PUT /api/incapacidades/:id/cancelar  { motivo } -> cancela (revierte) la incapacidad ya aprobada, solo para dejar historial.
+// No devuelve días ni cambia saldos. Se puede hacer aunque la fecha ya haya pasado (por ejemplo, una equivocación en la fecha):
+// al quedar "Cancelada" las fechas se liberan y se puede registrar de nuevo con los datos correctos.
+const MAX_MOTIVO_CANCELACION = 500;
+router.put('/:id/cancelar', verificarToken, requierePermiso('incapacidades.cancelar'), async (req, res) => {
+  try {
+    const motivo = String(req.body.motivo || '').trim();
+    if (!motivo) return res.status(400).json({ mensaje: 'El motivo es obligatorio' });
+    if (motivo.length > MAX_MOTIVO_CANCELACION) {
+      return res.status(400).json({ mensaje: `El motivo no puede pasar de ${MAX_MOTIVO_CANCELACION} caracteres` });
+    }
+
+    const incapacidad = await incapacidadModel.buscarPorId(req.params.id);
+    if (!incapacidad) return res.status(404).json({ mensaje: 'Incapacidad no encontrada' });
+
+    if (incapacidad.creado_por_usuario_id === req.usuario.id) {
+      return res.status(403).json({ mensaje: 'No puedes cancelar tu propia incapacidad. Debe hacerlo otro usuario de RRHH o Administración.' });
+    }
+    if (!veTodaLaEmpresa(req)) {
+      const idsLiderados = await departamentosLideradosPor(req.usuario.id);
+      if (!idsLiderados.includes(incapacidad.departamento_id)) {
+        return res.status(403).json({ mensaje: 'Solo puedes cancelar incapacidades de tu propio departamento' });
+      }
+    }
+    if (incapacidad.estado !== 'Aprobado') {
+      return res.status(409).json({ mensaje: 'Solo se pueden cancelar incapacidades que están aprobadas' });
+    }
+
+    const cancelada = await incapacidadModel.cancelar(incapacidad.id, req.usuario.id, motivo);
+    if (!cancelada) {
+      return res.status(409).json({ mensaje: 'La solicitud cambió de estado mientras la gestionabas. Recarga la página.' });
+    }
+
+    await avisarCancelacion({
+      modelo: incapacidadModel, enviarCorreo, copiaModel, tipoCopia: 'incapacidad', ruta: '/rrhh/incapacidades/' + incapacidad.id,
+      solicitud: incapacidad, nombreDe: 'La incapacidad', motivo
+    });
+
+    res.json({ mensaje: 'Incapacidad cancelada: se conserva en el historial como Cancelada' });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ mensaje: 'Error al cancelar la incapacidad' });
+  }
+});
 
 router.put('/:id', verificarToken, requierePermiso('incapacidades.editar'), (req, res) => {
   uploadIncapacidad.single('evidencia')(req, res, async (err) => {
