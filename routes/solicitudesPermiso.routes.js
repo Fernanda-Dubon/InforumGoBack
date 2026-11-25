@@ -10,8 +10,8 @@ const { obtenerEmpleadoDeUsuario } = require('../models/usuario.model');
 const { enviarCorreo } = require('../utils/mailer');
 const { fechaEsHoyOFutura } = require('../utils/validarFechas');
 const { enlaceFront, botonEnlaceHtml } = require('../utils/enlaces');
-const copiaModel = require('../models/copiaSolicitud.model');
-const { notaCopiaHtml, avisarResultadoACopiados } = require('../utils/copiasCorreo');
+const destinatarioModel = require('../models/destinatarioSolicitud.model');
+const { avisarResultadoADestinatarios } = require('../utils/destinatariosCorreo');
 const { avisarCancelacion } = require('../utils/avisoCancelacion');
 
 const { fechaCorta } = require('../utils/formatoFecha');
@@ -121,8 +121,8 @@ router.get('/empleado/:empleadoId', verificarToken, requierePermiso('permisos.ve
 
 router.get('/:id', verificarToken, async (req, res) => {
   try {
-    // Quien fue copiado en la solicitud puede abrirla (solo lectura) aunque su rol no tenga el permiso de ver.
-    const copiado = await copiaModel.esCopiado('permiso', req.params.id, req.usuario.id);
+    // Los destinatarios fijos de solicitudes pueden abrirla (solo lectura) aunque su rol no tenga el permiso de ver.
+    const copiado = await destinatarioModel.esDestinatario(req.usuario.id);
     if (!copiado && !(req.usuario.permisos || []).includes('permisos.ver')) {
       return res.status(403).json({ mensaje: 'No tienes permiso para realizar esta acción' });
     }
@@ -142,7 +142,7 @@ router.get('/:id', verificarToken, async (req, res) => {
       }
     }
 
-    res.json({ ...solicitud, copiados: await copiaModel.listar('permiso', solicitud.id) });
+    res.json(solicitud);
   } catch (err) {
     console.error(err);
     res.status(500).json({ mensaje: 'Error al obtener la solicitud' });
@@ -151,7 +151,7 @@ router.get('/:id', verificarToken, async (req, res) => {
 
 router.post('/', verificarToken, requierePermiso('permisos.crear'), async (req, res) => {
   try {
-    const { fechaInicio, fechaFin, horaInicio, horaFin, motivo, motivoOtro, comentario, copiarA } = req.body;
+    const { fechaInicio, fechaFin, horaInicio, horaFin, motivo, motivoOtro, comentario } = req.body;
 
     if (!fechaInicio || !fechaFin || !horaInicio || !horaFin || !motivo) {
       return res.status(400).json({ mensaje: 'Todos los campos son obligatorios' });
@@ -160,11 +160,6 @@ router.post('/', verificarToken, requierePermiso('permisos.crear'), async (req, 
     const validacionMotivo = validarMotivo(motivo, motivoOtro);
     if (validacionMotivo.error) {
       return res.status(400).json({ mensaje: validacionMotivo.error });
-    }
-
-    const copiados = await copiaModel.validarCopiados(copiarA, req.usuario.id);
-    if (copiados.error) {
-      return res.status(400).json({ mensaje: copiados.error });
     }
 
     if (!fechaEsHoyOFutura(fechaInicio)) {
@@ -212,8 +207,6 @@ router.post('/', verificarToken, requierePermiso('permisos.crear'), async (req, 
       creadoPorUsuarioId: req.usuario.id
     });
 
-    await copiaModel.guardar('permiso', id, copiados.ids);
-
     const correoJefe = await solicitudModel.obtenerCorreoJefeDeEmpleado(empleado.id);
     const correosRRHH = await solicitudModel.obtenerCorreosRRHH();
     const destinatarios = [...new Set([correoJefe, ...correosRRHH].filter(Boolean))];
@@ -226,10 +219,7 @@ router.post('/', verificarToken, requierePermiso('permisos.crear'), async (req, 
        <p><strong>Horario:</strong> ${horario}</p>
        <p><strong>Motivo:</strong> ${validacionMotivo.otro ? 'Otro: ' + escaparHtml(validacionMotivo.otro) : motivo}</p>
        <p>Ingresa a InforumGo para revisarla.</p>
-       ${notaCopiaHtml(copiados.usuarios)}
-       ${botonEnlaceHtml(enlaceFront('/rrhh/permisos/' + id), 'Revisar solicitud')}`,
-      [],
-      copiados.usuarios.map(u => u.email)
+       ${botonEnlaceHtml(enlaceFront('/rrhh/permisos/' + id), 'Revisar solicitud')}`
     );
 
     res.status(201).json({ id, mensaje: 'Solicitud enviada correctamente' });
@@ -294,9 +284,9 @@ router.put(
         );
       }
 
-      // Las personas copiadas también se enteran del resultado
-      await avisarResultadoACopiados({ enviarCorreo, copiaModel }, {
-        tipo: 'permiso', solicitudId: req.params.id, ruta: '/rrhh/permisos/' + req.params.id,
+      // Los destinatarios fijos de solicitudes también se enteran del resultado
+      await avisarResultadoADestinatarios({ enviarCorreo, modelo: solicitudModel }, {
+        ruta: '/rrhh/permisos/' + req.params.id, correoEmpleado,
         titulo: 'La solicitud de permiso', nombre: solicitud.nombre_completo,
         fechaInicio: solicitud.fecha_inicio, fechaFin: solicitud.fecha_fin, estado, comentario
       });
@@ -343,7 +333,7 @@ router.put('/:id/cancelar', verificarToken, requierePermiso('permisos.cancelar')
     }
 
     await avisarCancelacion({
-      modelo: solicitudModel, enviarCorreo, copiaModel, tipoCopia: 'permiso', ruta: '/rrhh/permisos/' + solicitud.id,
+      modelo: solicitudModel, enviarCorreo, ruta: '/rrhh/permisos/' + solicitud.id,
       solicitud: solicitud, nombreDe: 'El permiso', motivo
     });
 
@@ -438,7 +428,6 @@ router.delete('/:id', verificarToken, requierePermiso('permisos.eliminar'), asyn
     }
 
     await solicitudModel.eliminar(req.params.id);
-    await copiaModel.eliminarDeSolicitud('permiso', req.params.id);
 
     if (!esPropia) {
       const correoEmpleado = await solicitudModel.obtenerCorreoUsuarioDelEmpleado(solicitud.empleado_id);

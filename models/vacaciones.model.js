@@ -1,4 +1,5 @@
 const pool = require('../db');
+const destinatarioModel = require('./destinatarioSolicitud.model');
 const { calcularSaldo, fechaUltimoAniversario, fechaInicioVentana } = require('../utils/vacaciones.util');
 const ajusteModel = require('./vacacionesAjuste.model');
 
@@ -196,17 +197,10 @@ async function obtenerCorreoJefeDeEmpleado(empleadoId) {
   return rows[0]?.email || null;
 }
 
-// Correos de todos los usuarios cuyo rol tiene el permiso de recibir estas
-// notificaciones (antes dependía del nombre exacto del rol "RRHH").
+// Correos de los destinatarios fijos de solicitudes (Configuración > Destinatarios de solicitudes): reciben siempre los correos
+// de solicitudes además del jefe. Antes dependía del permiso general.notificar_rrhh.
 async function obtenerCorreosRRHH() {
-  const [rows] = await pool.query(
-    `SELECT DISTINCT u.email
-     FROM usuarios u
-     JOIN roles_permisos rp ON rp.rol_id = u.rol_id
-     JOIN permisos p ON p.id = rp.permiso_id
-     WHERE p.codigo = 'general.notificar_rrhh' AND u.activo = 1`
-  );
-  return rows.map(r => r.email);
+  return destinatarioModel.correos();
 }
 
 // ---- Usadas por el scheduler de notificaciones automáticas (cron) ----

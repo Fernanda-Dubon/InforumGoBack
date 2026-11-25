@@ -12,8 +12,8 @@ const { enviarCorreo } = require('../utils/mailer');
 const { fechaEsHoyOFutura } = require('../utils/validarFechas');
 const { validarAntelacionVacaciones, fechaHoyHonduras } = require('../utils/antelacionVacaciones');
 const { enlaceFront, botonEnlaceHtml } = require('../utils/enlaces');
-const copiaModel = require('../models/copiaSolicitud.model');
-const { notaCopiaHtml, avisarResultadoACopiados } = require('../utils/copiasCorreo');
+const destinatarioModel = require('../models/destinatarioSolicitud.model');
+const { avisarResultadoADestinatarios } = require('../utils/destinatariosCorreo');
 
 const { fechaCorta } = require('../utils/formatoFecha');
 const { validarFechasNoFeriado } = require('../utils/feriadosSolicitud');
@@ -299,8 +299,8 @@ router.get('/empleado/:empleadoId', verificarToken, requierePermiso('vacaciones.
 
 router.get('/:id', verificarToken, async (req, res) => {
   try {
-    // Quien fue copiado en la solicitud puede abrirla (solo lectura) aunque su rol no tenga el permiso de ver.
-    const copiado = await copiaModel.esCopiado('vacaciones', req.params.id, req.usuario.id);
+    // Los destinatarios fijos de solicitudes pueden abrirla (solo lectura) aunque su rol no tenga el permiso de ver.
+    const copiado = await destinatarioModel.esDestinatario(req.usuario.id);
     if (!copiado && !(req.usuario.permisos || []).includes('vacaciones.ver')) {
       return res.status(403).json({ mensaje: 'No tienes permiso para realizar esta acción' });
     }
@@ -318,7 +318,7 @@ router.get('/:id', verificarToken, async (req, res) => {
       }
     }
 
-    res.json({ ...solicitud, copiados: await copiaModel.listar('vacaciones', solicitud.id) });
+    res.json(solicitud);
   } catch (err) {
     console.error(err);
     res.status(500).json({ mensaje: 'Error al obtener la solicitud' });
@@ -352,15 +352,10 @@ function validarMedioDia(valor, fechaInicio, fechaFin) {
 
 router.post('/', verificarToken, requierePermiso('vacaciones.crear'), async (req, res) => {
   try {
-    const { fechaInicio, fechaFin, motivo, copiarA } = req.body;
+    const { fechaInicio, fechaFin, motivo } = req.body;
 
     if (!fechaInicio || !fechaFin) {
       return res.status(400).json({ mensaje: 'Las fechas de inicio y fin son obligatorias' });
-    }
-
-    const copiados = await copiaModel.validarCopiados(copiarA, req.usuario.id);
-    if (copiados.error) {
-      return res.status(400).json({ mensaje: copiados.error });
     }
 
     if (!fechaEsHoyOFutura(fechaInicio)) {
@@ -420,8 +415,6 @@ router.post('/', verificarToken, requierePermiso('vacaciones.crear'), async (req
       creadoPorUsuarioId: req.usuario.id
     });
 
-    await copiaModel.guardar('vacaciones', id, copiados.ids);
-
     const correoJefe = await vacacionModel.obtenerCorreoJefeDeEmpleado(empleado.id);
     const correosRRHH = await vacacionModel.obtenerCorreosRRHH();
     const destinatarios = [...new Set([correoJefe, ...correosRRHH].filter(Boolean))];
@@ -433,10 +426,7 @@ router.post('/', verificarToken, requierePermiso('vacaciones.crear'), async (req
        <p><strong>Del:</strong> ${fechaCorta(fechaInicio)} <strong>al:</strong> ${fechaCorta(fechaFin)} (${medioDia ? textoDiasSolicitados(diasSolicitados, medioDia) : `${diasSolicitados} días laborables`})</p>
        <p><strong>Saldo disponible antes de esta solicitud:</strong> ${saldo.diasDisponibles} días</p>
        <p>Ingresa a InforumGo para revisarla.</p>
-       ${notaCopiaHtml(copiados.usuarios)}
-       ${botonEnlaceHtml(enlaceFront('/rrhh/vacaciones/' + id), 'Revisar solicitud')}`,
-      [],
-      copiados.usuarios.map(u => u.email)
+       ${botonEnlaceHtml(enlaceFront('/rrhh/vacaciones/' + id), 'Revisar solicitud')}`
     );
 
     res.status(201).json({ id, diasSolicitados, mensaje: 'Solicitud de vacaciones enviada correctamente' });
@@ -507,9 +497,9 @@ router.put(
         );
       }
 
-      // Las personas copiadas también se enteran del resultado
-      await avisarResultadoACopiados({ enviarCorreo, copiaModel }, {
-        tipo: 'vacaciones', solicitudId: req.params.id, ruta: '/rrhh/vacaciones/' + req.params.id,
+      // Los destinatarios fijos de solicitudes también se enteran del resultado
+      await avisarResultadoADestinatarios({ enviarCorreo, modelo: vacacionModel }, {
+        ruta: '/rrhh/vacaciones/' + req.params.id, correoEmpleado,
         titulo: 'La solicitud de vacaciones', nombre: solicitud.nombre_completo,
         fechaInicio: solicitud.fecha_inicio, fechaFin: solicitud.fecha_fin, estado, comentario,
         detalleHtml: `<p><strong>Días laborables:</strong> ${solicitud.medio_dia ? textoDiasSolicitados(solicitud.dias_solicitados, solicitud.medio_dia) : solicitud.dias_solicitados}</p>`
@@ -568,8 +558,8 @@ async function validarGestionDeAprobada(req) {
   return { solicitud, motivo, inicio, fin, hoy };
 }
 
-// Correos de la cancelación / acortamiento: empleado, jefe, RRHH y personas copiadas. Nunca impide la operación.
-async function avisarCambioDeVacaciones({ solicitud, asunto, titulo, detalleHtml, motivo, estadoCopiados }) {
+// Correos de la cancelación / acortamiento: empleado, jefe y destinatarios fijos de solicitudes. Nunca impide la operación.
+async function avisarCambioDeVacaciones({ solicitud, asunto, titulo, detalleHtml, motivo }) {
   try {
     const correoEmpleado = await vacacionModel.obtenerCorreoUsuarioDelEmpleado(solicitud.empleado_id);
     const correoJefe = await vacacionModel.obtenerCorreoJefeDeEmpleado(solicitud.empleado_id);
@@ -586,11 +576,6 @@ async function avisarCambioDeVacaciones({ solicitud, asunto, titulo, detalleHtml
          ${botonEnlaceHtml(enlaceFront('/rrhh/vacaciones/' + solicitud.id), 'Ver solicitud')}`
       );
     }
-    await avisarResultadoACopiados({ enviarCorreo, copiaModel }, {
-      tipo: 'vacaciones', solicitudId: solicitud.id, ruta: '/rrhh/vacaciones/' + solicitud.id,
-      titulo: 'La solicitud de vacaciones', nombre: solicitud.nombre_completo,
-      fechaInicio: solicitud.fecha_inicio, fechaFin: solicitud.fecha_fin, estado: estadoCopiados, comentario: motivo, detalleHtml
-    });
   } catch (err) {
     console.error('No se pudo avisar el cambio de vacaciones:', err.message);
   }
@@ -615,7 +600,7 @@ router.put('/:id/cancelar', verificarToken, requierePermiso('vacaciones.cancelar
     }
 
     await avisarCambioDeVacaciones({
-      solicitud, motivo, estadoCopiados: 'Cancelada',
+      solicitud, motivo,
       asunto: `Vacaciones canceladas — ${solicitud.nombre_completo}`,
       titulo: `Las vacaciones de <strong>${solicitud.nombre_completo}</strong> del <strong>${fechaCorta(solicitud.fecha_inicio)}</strong> al <strong>${fechaCorta(solicitud.fecha_fin)}</strong> fueron <strong style="color:#E15B5B">canceladas</strong>.`,
       detalleHtml: `<p><strong>Días devueltos al saldo:</strong> ${solicitud.dias_solicitados}</p>`
@@ -666,7 +651,7 @@ router.put('/:id/acortar', verificarToken, requierePermiso('vacaciones.cancelar'
     }
 
     await avisarCambioDeVacaciones({
-      solicitud: { ...solicitud, fecha_fin: nuevaFin }, motivo, estadoCopiados: 'Acortada',
+      solicitud: { ...solicitud, fecha_fin: nuevaFin }, motivo,
       asunto: `Vacaciones acortadas — ${solicitud.nombre_completo}`,
       titulo: `Las vacaciones de <strong>${solicitud.nombre_completo}</strong> fueron <strong style="color:#E15B5B">acortadas</strong>: ahora son del <strong>${fechaCorta(solicitud.fecha_inicio)}</strong> al <strong>${fechaCorta(nuevaFin)}</strong> (antes, hasta el ${fechaCorta(solicitud.fecha_fin)}).`,
       detalleHtml: `<p><strong>Días que se toman:</strong> ${diasNuevos} — <strong>Días devueltos al saldo:</strong> ${diasDevueltos}</p>`
@@ -778,7 +763,6 @@ router.delete('/:id', verificarToken, requierePermiso('vacaciones.eliminar'), as
     }
 
     await vacacionModel.eliminar(req.params.id);
-    await copiaModel.eliminarDeSolicitud('vacaciones', req.params.id);
 
     if (!esPropia) {
       const correoEmpleado = await vacacionModel.obtenerCorreoUsuarioDelEmpleado(solicitud.empleado_id);

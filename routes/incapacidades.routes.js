@@ -12,8 +12,8 @@ const { obtenerEmpleadoDeUsuario } = require('../models/usuario.model');
 const { enviarCorreo } = require('../utils/mailer');
 const { fechaEsHoyOFutura } = require('../utils/validarFechas');
 const { enlaceFront, botonEnlaceHtml } = require('../utils/enlaces');
-const copiaModel = require('../models/copiaSolicitud.model');
-const { notaCopiaHtml, avisarResultadoACopiados } = require('../utils/copiasCorreo');
+const destinatarioModel = require('../models/destinatarioSolicitud.model');
+const { avisarResultadoADestinatarios } = require('../utils/destinatariosCorreo');
 const { avisarCancelacion } = require('../utils/avisoCancelacion');
 
 const { fechaCorta } = require('../utils/formatoFecha');
@@ -144,8 +144,8 @@ router.get('/empleado/:empleadoId', verificarToken, requierePermiso('incapacidad
 
 router.get('/:id', verificarToken, async (req, res) => {
   try {
-    // Quien fue copiado en la incapacidad puede abrirla (solo lectura) aunque su rol no tenga el permiso de ver.
-    const copiado = await copiaModel.esCopiado('incapacidad', req.params.id, req.usuario.id);
+    // Los destinatarios fijos de solicitudes pueden abrirla (solo lectura) aunque su rol no tenga el permiso de ver.
+    const copiado = await destinatarioModel.esDestinatario(req.usuario.id);
     if (!copiado && !(req.usuario.permisos || []).includes('incapacidades.ver')) {
       return res.status(403).json({ mensaje: 'No tienes permiso para realizar esta acción' });
     }
@@ -157,7 +157,7 @@ router.get('/:id', verificarToken, async (req, res) => {
       return res.status(403).json({ mensaje: 'No tienes permiso para ver esta incapacidad' });
     }
 
-    res.json({ ...incapacidad, copiados: await copiaModel.listar('incapacidad', incapacidad.id) });
+    res.json(incapacidad);
   } catch (err) {
     console.error(err);
     res.status(500).json({ mensaje: 'Error al obtener la incapacidad' });
@@ -166,7 +166,7 @@ router.get('/:id', verificarToken, async (req, res) => {
 
 router.get('/:id/archivo', verificarToken, async (req, res) => {
   try {
-    const copiado = await copiaModel.esCopiado('incapacidad', req.params.id, req.usuario.id);
+    const copiado = await destinatarioModel.esDestinatario(req.usuario.id);
     if (!copiado && !(req.usuario.permisos || []).includes('incapacidades.ver')) {
       return res.status(403).json({ mensaje: 'No tienes permiso para realizar esta acción' });
     }
@@ -196,7 +196,7 @@ router.post('/', verificarToken, requierePermiso('incapacidades.crear'), (req, r
     }
 
     try {
-      const { tipoIncapacidad, tipoOtro, numeroIncapacidad, fechaInicio, fechaFin, diagnostico, copiarA } = req.body;
+      const { tipoIncapacidad, tipoOtro, numeroIncapacidad, fechaInicio, fechaFin, diagnostico } = req.body;
 
       if (!tipoIncapacidad || !fechaInicio || !fechaFin || !diagnostico) {
         if (req.file) await eliminarEvidencia(req.file.filename);
@@ -210,12 +210,6 @@ router.post('/', verificarToken, requierePermiso('incapacidades.crear'), (req, r
       if (validacionTipo.error) {
         if (req.file) await eliminarEvidencia(req.file.filename);
         return res.status(400).json({ mensaje: validacionTipo.error });
-      }
-
-      const copiados = await copiaModel.validarCopiados(copiarA, req.usuario.id);
-      if (copiados.error) {
-        if (req.file) await eliminarEvidencia(req.file.filename);
-        return res.status(400).json({ mensaje: copiados.error });
       }
 
       if (!fechaEsHoyOFutura(fechaInicio)) {
@@ -277,8 +271,6 @@ router.post('/', verificarToken, requierePermiso('incapacidades.crear'), (req, r
         creadoPorUsuarioId: req.usuario.id
       });
 
-      await copiaModel.guardar('incapacidad', id, copiados.ids);
-
       const correoJefe = await incapacidadModel.obtenerCorreoJefeDeEmpleado(empleado.id);
       const correosRRHH = await incapacidadModel.obtenerCorreosRRHH();
       const destinatarios = [...new Set([correoJefe, ...correosRRHH].filter(Boolean))];
@@ -292,10 +284,7 @@ router.post('/', verificarToken, requierePermiso('incapacidades.crear'), (req, r
          <p><strong>Del:</strong> ${fechaCorta(fechaInicio)} <strong>al:</strong> ${fechaCorta(fechaFin)}</p>
          <p><strong>Diagnóstico:</strong> ${diagnostico}</p>
          <p>Ingresa a InforumGo para revisar la evidencia adjunta.</p>
-         ${notaCopiaHtml(copiados.usuarios)}
-         ${botonEnlaceHtml(enlaceFront('/rrhh/incapacidades/' + id), 'Revisar incapacidad')}`,
-        [],
-        copiados.usuarios.map(u => u.email)
+         ${botonEnlaceHtml(enlaceFront('/rrhh/incapacidades/' + id), 'Revisar incapacidad')}`
       );
 
       res.status(201).json({ id, mensaje: 'Incapacidad registrada correctamente' });
@@ -362,9 +351,9 @@ router.put(
         );
       }
 
-      // Las personas copiadas también se enteran del resultado
-      await avisarResultadoACopiados({ enviarCorreo, copiaModel }, {
-        tipo: 'incapacidad', solicitudId: req.params.id, ruta: '/rrhh/incapacidades/' + req.params.id,
+      // Los destinatarios fijos de solicitudes también se enteran del resultado
+      await avisarResultadoADestinatarios({ enviarCorreo, modelo: incapacidadModel }, {
+        ruta: '/rrhh/incapacidades/' + req.params.id, correoEmpleado,
         titulo: 'La incapacidad', nombre: incapacidad.nombre_completo,
         fechaInicio: incapacidad.fecha_inicio, fechaFin: incapacidad.fecha_fin, estado, comentario
       });
@@ -411,7 +400,7 @@ router.put('/:id/cancelar', verificarToken, requierePermiso('incapacidades.cance
     }
 
     await avisarCancelacion({
-      modelo: incapacidadModel, enviarCorreo, copiaModel, tipoCopia: 'incapacidad', ruta: '/rrhh/incapacidades/' + incapacidad.id,
+      modelo: incapacidadModel, enviarCorreo, ruta: '/rrhh/incapacidades/' + incapacidad.id,
       solicitud: incapacidad, nombreDe: 'La incapacidad', motivo
     });
 
@@ -555,7 +544,6 @@ router.delete('/:id', verificarToken, requierePermiso('incapacidades.eliminar'),
     }
 
     await incapacidadModel.eliminar(req.params.id);
-    await copiaModel.eliminarDeSolicitud('incapacidad', req.params.id);
 
     if (incapacidad.archivo_ruta) {
       await eliminarEvidencia(incapacidad.archivo_ruta);

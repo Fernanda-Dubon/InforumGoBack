@@ -13,7 +13,7 @@ const departamentosRoutes = require('./routes/departamentos.routes');
 const puestosRoutes = require('./routes/puestos.routes');
 const empleadosRoutes = require('./routes/empleado.routes');
 const solicitudesPermisoRoutes = require('./routes/solicitudesPermiso.routes');
-const copiasRoutes = require('./routes/copias.routes');
+const destinatariosSolicitudesRoutes = require('./routes/destinatariosSolicitudes.routes');
 const cuentaVacacionesRoutes = require('./routes/cuentaVacaciones.routes');
 const incapacidadesRoutes = require('./routes/incapacidades.routes');
 const perfilRoutes = require('./routes/perfil.routes');
@@ -82,7 +82,7 @@ app.use('/api/empleados', empleadosRoutes);
 
 // ==== Solicitud de Permiso ====
 app.use('/api/solicitudes-permiso', solicitudesPermisoRoutes);
-app.use('/api/copias', copiasRoutes); // personas a quienes se puede copiar en una solicitud
+app.use('/api/destinatarios-solicitudes', destinatariosSolicitudesRoutes); // quienes reciben siempre los correos de solicitudes
 app.use('/api/cuenta-vacaciones', cuentaVacacionesRoutes); // rebajar días de vacaciones disponibles (con registro)
 
 // ==== Incapacidades ====
