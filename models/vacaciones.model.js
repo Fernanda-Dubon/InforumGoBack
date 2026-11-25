@@ -1,6 +1,6 @@
 const pool = require('../db');
 const destinatarioModel = require('./destinatarioSolicitud.model');
-const { calcularSaldo, fechaUltimoAniversario, fechaInicioVentana } = require('../utils/vacaciones.util');
+const { calcularSaldo, fechaUltimoAniversario, fechaInicioVentana, aniversariosCompletos, fechaAniversarioNumero, periodoInicioVentana } = require('../utils/vacaciones.util');
 const ajusteModel = require('./vacacionesAjuste.model');
 
 async function crear(datos) {
@@ -110,7 +110,8 @@ async function diasTomadosPeriodoActual(empleadoId, fechaDesde) {
 // Arma el saldo completo de un empleado: necesita su fecha_ingreso y el
 // tipo de empleado ('planilla' usa la tabla por antigüedad y acumula 2 períodos,
 // 'servicio' tiene 15 días fijos sin acumular).
-async function obtenerSaldoEmpleado(empleadoId, fechaIngreso, tipoEmpleado) {
+// conDetalle: además explica de dónde salen los días pendientes (qué vacaciones asignadas los causaron). Solo la ficha y "Mi saldo" lo piden.
+async function obtenerSaldoEmpleado(empleadoId, fechaIngreso, tipoEmpleado, { conDetalle = false } = {}) {
   const ahora = new Date();
   const inicioPeriodo = fechaUltimoAniversario(fechaIngreso, ahora).toISOString().substring(0, 10);
   const inicioVentana = fechaInicioVentana(fechaIngreso, tipoEmpleado, ahora).toISOString().substring(0, 10);
@@ -125,7 +126,91 @@ async function obtenerSaldoEmpleado(empleadoId, fechaIngreso, tipoEmpleado) {
     diasTomados: mismoPeriodo ? diasTomados : await diasTomadosPeriodoActual(empleadoId, inicioPeriodo),
     diasRebajados: mismoPeriodo ? diasRebajados : await ajusteModel.sumaVigente(empleadoId, inicioPeriodo)
   };
-  return calcularSaldo(fechaIngreso, diasTomados, tipoEmpleado, ahora, diasRebajados, periodoActual);
+  // Días tomados + rebajados de CADA período, para arrastrar al siguiente los días que hayan quedado en negativo (vacaciones
+  // asignadas de más). Con menos de 1 aniversario no hay períodos cerrados y no hace falta.
+  const aniversarios = aniversariosCompletos(fechaIngreso, ahora);
+  const usoPorPeriodo = aniversarios >= 1 ? await usoPorPeriodoDeEmpleado(empleadoId, fechaIngreso, aniversarios) : null;
+  const saldo = calcularSaldo(fechaIngreso, diasTomados, tipoEmpleado, ahora, diasRebajados, periodoActual, usoPorPeriodo);
+  if (!conDetalle) { delete saldo.cierreAnterior; return saldo; }
+  return agregarDetallePendientes(saldo, empleadoId, fechaIngreso, tipoEmpleado, usoPorPeriodo, aniversarios);
+}
+
+// Vacaciones ASIGNADAS por un jefe (aprobadas) que empezaron entre dos fechas: quién las asignó, cuándo y con qué motivo.
+async function asignacionesEnRango(empleadoId, desde, hasta) {
+  const [rows] = await pool.query(
+    `SELECT v.id, v.fecha_inicio, v.fecha_fin, v.dias_solicitados, v.medio_dia, v.motivo, v.asignado_en, u.nombre AS asignado_por_nombre
+     FROM solicitudes_vacaciones v
+     LEFT JOIN usuarios u ON u.id = v.asignado_por_usuario_id
+     WHERE v.empleado_id = ? AND v.estado = 'Aprobado' AND v.asignado_por_usuario_id IS NOT NULL
+       AND v.fecha_inicio >= ? AND v.fecha_inicio < ?
+     ORDER BY v.fecha_inicio`,
+    [empleadoId, desde, hasta]
+  );
+  return rows.map(r => ({
+    id: r.id, fecha_inicio: aTextoFecha(r.fecha_inicio), fecha_fin: aTextoFecha(r.fecha_fin), dias: Number(r.dias_solicitados),
+    medio_dia: r.medio_dia || null, motivo: r.motivo || null, asignado_por: r.asignado_por_nombre || null,
+    asignado_en: r.asignado_en instanceof Date ? r.asignado_en.toISOString() : (r.asignado_en || null)
+  }));
+}
+
+// Explica los descuentos por días pendientes (saldo negativo): `aplicado` = lo que se descontó al iniciar el período actual por
+// haber cerrado el anterior debiendo días; `porDescontar` = lo que se descontará al iniciar el siguiente por estar hoy en negativo.
+async function agregarDetallePendientes(saldo, empleadoId, fechaIngreso, tipoEmpleado, usoPorPeriodo, aniversarios) {
+  const inicioDe = (k) => fechaAniversarioNumero(fechaIngreso, k).toISOString().substring(0, 10);
+  const finalDe = (k) => (k > aniversarios ? '9999-12-31' : inicioDe(k));   // fin exclusivo del período k-1 = inicio del período k
+  const detalle = { aplicado: null, porDescontar: null };
+
+  const cierre = saldo.cierreAnterior;
+  if (cierre) {
+    detalle.aplicado = {
+      dias: saldo.diasPendientesDelPeriodoAnterior,
+      periodo_desde: inicioDe(cierre.periodoInicioVentana), periodo_hasta: finalDe(cierre.periodo + 1),
+      derecho: cierre.derecho, usados: cierre.usados, pendientes_previos: cierre.deudaPrevia,
+      asignaciones: await asignacionesEnRango(empleadoId, inicioDe(cierre.periodoInicioVentana), finalDe(cierre.periodo + 1))
+    };
+  }
+  if (saldo.diasEnNegativo > 0) {
+    const inicio = periodoInicioVentana(aniversarios, tipoEmpleado);
+    detalle.porDescontar = {
+      dias: saldo.diasEnNegativo,
+      periodo_desde: inicioDe(inicio), periodo_hasta: null,
+      derecho: saldo.diasCorrespondientes, usados: saldo.diasTomados + saldo.diasRebajados, pendientes_previos: saldo.diasPendientesDelPeriodoAnterior,
+      asignaciones: await asignacionesEnRango(empleadoId, inicioDe(inicio), '9999-12-31')
+    };
+  }
+  delete saldo.cierreAnterior;
+  saldo.detallePendientes = detalle;
+  return saldo;
+}
+
+// 'AAAA-MM-DD' (con la fecha local, como la entrega la base de datos) a partir de un Date o un texto
+function aTextoFecha(valor) {
+  if (valor instanceof Date) {
+    const dos = (n) => String(n).padStart(2, '0');
+    return `${valor.getFullYear()}-${dos(valor.getMonth() + 1)}-${dos(valor.getDate())}`;
+  }
+  return String(valor).substring(0, 10);
+}
+
+// Días tomados (aprobados) + rebajados de cada período del empleado: [período 0, período 1, ... período vigente].
+// Un período empieza en cada aniversario; lo posterior al último aniversario cuenta en el vigente (igual que el saldo).
+async function usoPorPeriodoDeEmpleado(empleadoId, fechaIngreso, aniversarios) {
+  const inicios = [];
+  for (let k = 0; k <= aniversarios; k++) inicios.push(fechaAniversarioNumero(fechaIngreso, k).toISOString().substring(0, 10));
+  const periodoDe = (fecha) => {
+    const f = aTextoFecha(fecha);
+    let periodo = 0;
+    for (let k = 1; k <= aniversarios; k++) if (f >= inicios[k]) periodo = k;
+    return periodo;
+  };
+  const uso = new Array(aniversarios + 1).fill(0);
+  const [tomadas] = await pool.query(
+    `SELECT fecha_inicio, dias_solicitados FROM solicitudes_vacaciones WHERE empleado_id = ? AND estado = 'Aprobado'`, [empleadoId]);
+  for (const t of tomadas) uso[periodoDe(t.fecha_inicio)] += Number(t.dias_solicitados);
+  const [rebajas] = await pool.query(
+    `SELECT periodo_inicio, dias FROM vacaciones_ajustes WHERE empleado_id = ? AND anulado = 0`, [empleadoId]);
+  for (const r of rebajas) uso[periodoDe(r.periodo_inicio)] += Number(r.dias);
+  return uso;
 }
 
 async function actualizarEstado(id, estado, revisadoPorUsuarioId, comentario) {

@@ -32,7 +32,8 @@ router.get('/empleados', verificarToken, requierePermiso(PERMISO), async (req, r
         diasCorrespondientes: saldo.diasCorrespondientes,
         diasTomados: saldo.diasTomados,
         diasRebajados: saldo.diasRebajados,
-        diasDisponibles: saldo.diasDisponibles
+        diasDisponibles: saldo.diasDisponibles,
+        diasEnNegativo: saldo.diasEnNegativo
       };
     }));
     filas.sort((a, b) => a.nombre_completo.localeCompare(b.nombre_completo, 'es'));

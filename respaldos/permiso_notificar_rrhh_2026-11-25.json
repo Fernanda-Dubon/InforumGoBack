@@ -1,0 +1,23 @@
+{
+  "fecha": "2026-11-25T19:54:16.196Z",
+  "permiso": {
+    "id": 112,
+    "codigo": "general.notificar_rrhh",
+    "modulo": "general",
+    "descripcion": "[En desuso] Reemplazado por Configuración > Destinatarios de solicitudes. Ya no se usa para enviar correos"
+  },
+  "roles_permisos": [
+    {
+      "rol_id": 13,
+      "rol": "Admin"
+    },
+    {
+      "rol_id": 18,
+      "rol": "Recursos Humanos"
+    },
+    {
+      "rol_id": 19,
+      "rol": "Comercial / Administrativo"
+    }
+  ]
+}

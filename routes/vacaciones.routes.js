@@ -18,6 +18,13 @@ const { avisarResultadoADestinatarios } = require('../utils/destinatariosCorreo'
 const { fechaCorta } = require('../utils/formatoFecha');
 const { validarFechasNoFeriado } = require('../utils/feriadosSolicitud');
 const { normalizarMedioDia, textoDiasSolicitados } = require('../utils/vacaciones.util');
+
+// Un saldo puede quedar en negativo cuando un jefe asigna más vacaciones de las que el empleado tenía disponibles:
+// esos días pendientes se descuentan del siguiente período. Para los mensajes, "disponibles" nunca se muestra negativo.
+const disponiblesParaMensaje = (saldo) => Math.max(0, saldo.diasDisponibles);
+const notaSaldoNegativo = (saldo) => (saldo.diasDisponibles < 0
+  ? ` (tu saldo está en ${saldo.diasDisponibles}: se te asignaron más vacaciones de las disponibles y se descontarán de tu próximo período)`
+  : '');
 const router = express.Router();
 
 function veTodaLaEmpresa(req) {
@@ -59,7 +66,7 @@ router.get('/mi-saldo', verificarToken, async (req, res) => {
     if (!empleado) return res.status(404).json({ mensaje: 'Tu usuario no tiene un empleado vinculado' });
 
     const empleadoCompleto = await empleadoModel.buscarPorId(empleado.id);
-    const saldo = await vacacionModel.obtenerSaldoEmpleado(empleado.id, empleadoCompleto.fecha_ingreso, empleadoCompleto.tipo_empleado);
+    const saldo = await vacacionModel.obtenerSaldoEmpleado(empleado.id, empleadoCompleto.fecha_ingreso, empleadoCompleto.tipo_empleado, { conDetalle: true });
     res.json(saldo);
   } catch (err) {
     console.error(err);
@@ -83,7 +90,7 @@ router.get('/saldo/:empleadoId', verificarToken, requierePermiso('vacaciones.ver
       }
     }
 
-    const saldo = await vacacionModel.obtenerSaldoEmpleado(empleadoId, empleado.fecha_ingreso, empleado.tipo_empleado);
+    const saldo = await vacacionModel.obtenerSaldoEmpleado(empleadoId, empleado.fecha_ingreso, empleado.tipo_empleado, { conDetalle: true });
     res.json(saldo);
   } catch (err) {
     console.error(err);
@@ -158,11 +165,10 @@ router.post('/asignar', verificarToken, requierePermiso('vacaciones.asignar'), a
     const feriadosEnRango = await feriadoModel.listarFechasEnRango(fechaInicio, fechaFin);
     const diasSolicitados = medioDia ? 0.5 : contarDiasLaborables(fechaInicio, fechaFin, feriadosEnRango);
     const saldo = await vacacionModel.obtenerSaldoEmpleado(empleado.id, empleado.fecha_ingreso, empleado.tipo_empleado);
-    if (diasSolicitados > saldo.diasDisponibles) {
-      return res.status(400).json({
-        mensaje: `${empleado.nombre_completo} solo tiene ${saldo.diasDisponibles} días disponibles y se le están asignando ${diasSolicitados}`
-      });
-    }
+    // Se puede asignar más de lo que tiene disponible: el saldo queda en negativo y esos días pendientes se descuentan
+    // al iniciar el siguiente período (ver utils/vacaciones.util.js).
+    const saldoDespues = saldo.diasDisponibles - diasSolicitados;
+    const diasPendientes = Math.max(0, -saldoDespues);
 
     const conflicto = await disponibilidadModel.existeTraslape(empleado.id, fechaInicio, fechaFin);
     if (conflicto) {
@@ -189,7 +195,8 @@ router.post('/asignar', verificarToken, requierePermiso('vacaciones.asignar'), a
           `Vacaciones asignadas — ${empleado.nombre_completo}`,
           `<p>Se le asignaron vacaciones a <strong>${escapar(empleado.nombre_completo)}</strong> (${escapar(empleado.departamento_nombre)}).</p>
            <p><strong>Del:</strong> ${fechaCorta(fechaInicio)} <strong>al:</strong> ${fechaCorta(fechaFin)} (${medioDia ? textoDiasSolicitados(diasSolicitados, medioDia) : `${diasSolicitados} días laborables`})</p>
-           <p><strong>Saldo después de la asignación:</strong> ${saldo.diasDisponibles - diasSolicitados} días</p>
+           <p><strong>Saldo después de la asignación:</strong> ${saldoDespues} días</p>
+           ${diasPendientes > 0 ? `<p><strong>Quedó en negativo:</strong> se le asignaron ${diasPendientes} día(s) más de los que tenía disponibles. Se descontarán al iniciar su siguiente período de vacaciones.</p>` : ''}
            ${motivoTexto ? `<p><strong>Motivo:</strong> ${escapar(motivoTexto)}</p>` : ''}
            <p>Ya están aprobadas y se descontaron de su saldo.</p>
            ${botonEnlaceHtml(enlaceFront('/rrhh/vacaciones/' + id), 'Ver vacaciones')}`
@@ -200,8 +207,9 @@ router.post('/asignar', verificarToken, requierePermiso('vacaciones.asignar'), a
     }
 
     res.status(201).json({
-      id, diasSolicitados,
+      id, diasSolicitados, saldoDespues, diasPendientes,
       mensaje: `Vacaciones asignadas a ${empleado.nombre_completo}: ${medioDia ? 'medio día' : diasSolicitados + ' día(s)'}, rebajadas de su saldo`
+        + (diasPendientes > 0 ? `. Su saldo quedó en ${saldoDespues}: esos ${diasPendientes} día(s) se descontarán al iniciar su siguiente período.` : '')
     });
   } catch (err) {
     console.error(err);
@@ -240,6 +248,8 @@ router.get('/equipo', verificarToken, requierePermiso('vacaciones.ver_equipo'), 
         diasTomados: saldo.diasTomados,
         diasRebajados: saldo.diasRebajados,
         diasDisponibles: saldo.diasDisponibles,
+        diasEnNegativo: saldo.diasEnNegativo,
+        diasPendientesDelPeriodoAnterior: saldo.diasPendientesDelPeriodoAnterior,
         diasPorVencer: saldo.diasPorVencer,
         fechaVencimiento: saldo.fechaProximoAniversario
       };
@@ -394,7 +404,7 @@ router.post('/', verificarToken, requierePermiso('vacaciones.crear'), async (req
 
     if (diasSolicitados > saldo.diasDisponibles) {
       return res.status(400).json({
-        mensaje: `Solo tienes ${saldo.diasDisponibles} días disponibles y estás solicitando ${diasSolicitados}`
+        mensaje: `Solo tienes ${disponiblesParaMensaje(saldo)} días disponibles${notaSaldoNegativo(saldo)} y estás solicitando ${diasSolicitados}`
       });
     }
 
@@ -465,7 +475,7 @@ router.put(
         const saldo = await vacacionModel.obtenerSaldoEmpleado(solicitud.empleado_id, solicitud.fecha_ingreso, solicitud.tipo_empleado);
         if (solicitud.dias_solicitados > saldo.diasDisponibles) {
           return res.status(409).json({
-            mensaje: `Ya no hay saldo suficiente: disponible ${saldo.diasDisponibles} días, la solicitud pide ${solicitud.dias_solicitados}`
+            mensaje: `Ya no hay saldo suficiente: disponible ${disponiblesParaMensaje(saldo)} días, la solicitud pide ${solicitud.dias_solicitados}`
           });
         }
 
@@ -722,7 +732,7 @@ router.put('/:id', verificarToken, requierePermiso('vacaciones.editar'), async (
     const saldo = await vacacionModel.obtenerSaldoEmpleado(empleado.id, solicitud.fecha_ingreso, solicitud.tipo_empleado);
     if (diasSolicitados > saldo.diasDisponibles) {
       return res.status(400).json({
-        mensaje: `Solo tienes ${saldo.diasDisponibles} días disponibles y estás solicitando ${diasSolicitados}`
+        mensaje: `Solo tienes ${disponiblesParaMensaje(saldo)} días disponibles${notaSaldoNegativo(saldo)} y estás solicitando ${diasSolicitados}`
       });
     }
 

@@ -24,6 +24,11 @@
 //
 // Las vacaciones tomadas y las rebajas de la cuenta de vacaciones del primer año
 // restan de esos días, como en cualquier otro período.
+//
+// SALDO NEGATIVO (vacaciones asignadas de más): quien tiene el permiso de asignar puede darle al empleado más días de los que
+// tiene disponibles. El saldo queda en negativo (por ejemplo, 6 disponibles y se asignan 7: queda en -1) y esos días PENDIENTES
+// se descuentan al iniciar el siguiente período (el nuevo aniversario): si por derecho le corresponden 15, le quedan 14. Si aun así
+// sigue debiendo días al terminar ese período, la deuda pasa también al siguiente, hasta quedar saldada.
 
 const TIPOS_EMPLEADO = ['planilla', 'servicio'];
 const DIAS_VACACIONES_SERVICIO = 15;
@@ -169,21 +174,85 @@ function diasAcumuladosPeriodoAnterior(fechaIngreso, tipoEmpleado, fechaReferenc
   return diasPorAniversario(aniversarios - 1);
 }
 
+// ---- Días pendientes que pasan de un período al siguiente (saldo negativo) ----
+
+// Días base de un período YA CERRADO `k` (k = número de aniversario con el que empezó; el período 0 va del ingreso al 1.er aniversario).
+// En servicio, el primer año se cierra con el tramo más alto (12 días); en planilla el primer año no genera derecho.
+function diasBasePeriodoCerrado(k, tipoEmpleado) {
+  const fijos = diasFijosDeTipo(tipoEmpleado);
+  if (fijos != null) return k === 0 ? diasServicioPrimerAnio(11) : fijos;
+  return diasPorAniversario(k);
+}
+
+// Primer período que cuenta en el saldo del período `k`: el mismo (servicio, o planilla en sus primeros años) o, en planilla con
+// 2 o más aniversarios, el anterior también (las vacaciones se acumulan por 2 períodos).
+function periodoInicioVentana(k, tipoEmpleado) {
+  return acumulaVacaciones(tipoEmpleado) && k >= PERIODOS_ACUMULABLES ? k - (PERIODOS_ACUMULABLES - 1) : k;
+}
+
+// Días pendientes que ENTRAN a cada período: deuda[k] = lo que quedó en negativo al cerrar el período k-1 y que todavía no está
+// reflejado en el saldo del período k. `uso[k]` = días tomados + rebajados del período k. Se calculan los períodos 0..hasta.
+// En planilla, el saldo del período k incluye también al anterior (ya refleja sus días tomados), por eso allí solo se arrastra lo
+// que no entra en esa ventana.
+function deudasDeEntrada(tipoEmpleado, uso, hasta) {
+  const deuda = [0];
+  for (let j = 0; j < hasta; j++) {
+    const inicio = periodoInicioVentana(j, tipoEmpleado);
+    let saldoAlCierre = -(deuda[inicio] || 0);
+    for (let i = inicio; i <= j; i++) saldoAlCierre += diasBasePeriodoCerrado(i, tipoEmpleado) - (uso[i] || 0);
+    deuda[j + 1] = Math.max(0, -saldoAlCierre);
+  }
+  return deuda;
+}
+
+// Explica por qué un período cerró en negativo: cuántos días tenía por derecho (en la ventana del saldo de ese período), cuántos usó,
+// cuántos pendientes traía de antes y cuántos quedaron debiendo. Se usa para mostrarle a la persona de dónde sale un descuento.
+function resumenCierrePeriodo(tipoEmpleado, uso, periodo) {
+  const deuda = deudasDeEntrada(tipoEmpleado, uso, periodo + 1);
+  const inicio = periodoInicioVentana(periodo, tipoEmpleado);
+  let derecho = 0; let usados = 0;
+  for (let i = inicio; i <= periodo; i++) { derecho += diasBasePeriodoCerrado(i, tipoEmpleado); usados += (uso[i] || 0); }
+  return { periodo, periodoInicioVentana: inicio, derecho, usados, deudaPrevia: deuda[inicio] || 0, pendiente: deuda[periodo + 1] || 0 };
+}
+
 // Resumen completo del saldo de vacaciones de un empleado.
 //  diasTomados / diasRebajados: lo tomado (aprobado) y lo que RRHH rebajó (cuenta de vacaciones) en la ventana
 //    del saldo: el período vigente y, en planilla, también el anterior (ver fechaInicioVentana).
 //  periodoActual: { diasTomados, diasRebajados } solo del período vigente; se usa para la proyección al próximo
 //    aniversario. Si no se envía, se asume que es lo mismo que la ventana completa.
-function calcularSaldo(fechaIngreso, diasTomados, tipoEmpleado, fechaReferencia = new Date(), diasRebajados = 0, periodoActual = {}) {
+//  usoPorPeriodo (opcional): días tomados + rebajados de cada período, por número de aniversario [período 0, período 1, ... vigente].
+//    Con eso se calculan los días pendientes (saldo negativo) que pasan al período siguiente. Sin él, no se arrastran días pendientes.
+function calcularSaldo(fechaIngreso, diasTomados, tipoEmpleado, fechaReferencia = new Date(), diasRebajados = 0, periodoActual = {}, usoPorPeriodo = null) {
   const diasFijos = diasFijosDeTipo(tipoEmpleado);
   const acumulable = acumulaVacaciones(tipoEmpleado);
   const aniversarios = aniversariosCompletos(fechaIngreso, fechaReferencia);
   const diasPeriodoActual = diasCorrespondientesPeriodoActual(fechaIngreso, tipoEmpleado, fechaReferencia);
   const diasAcumulados = diasAcumuladosPeriodoAnterior(fechaIngreso, tipoEmpleado, fechaReferencia);
   const diasCorrespondientes = diasPeriodoActual + diasAcumulados;
-  const diasDisponibles = Math.max(0, diasCorrespondientes - diasTomados - diasRebajados); //Nunca son menor que 0
   const fechaProximoAniv = proximoAniversario(fechaIngreso, fechaReferencia);
   const diasQueGanaraProximoAniversario = diasFijos != null ? diasFijos : diasPorAniversario(aniversarios + 1); //proximo aniversario
+
+  // Días tomados + rebajados por período (índice = número de aniversario). Sin el detalle se reparte con lo que se sabe:
+  // el período vigente y, si la ventana incluye al anterior, el resto en el anterior.
+  const tomadosActual = periodoActual.diasTomados ?? diasTomados;
+  const rebajadosActual = periodoActual.diasRebajados ?? diasRebajados;
+  let uso = usoPorPeriodo;
+  if (!uso) {
+    uso = [];
+    uso[aniversarios] = tomadosActual + rebajadosActual;
+    if (aniversarios >= 1) uso[aniversarios - 1] = diasTomados + diasRebajados - uso[aniversarios];
+  }
+  // deudas[k] = días pendientes que entran al período k; deudas[aniversarios + 1] = con los que cerraría el período vigente.
+  const deudas = deudasDeEntrada(tipoEmpleado, uso, aniversarios + 1);
+  // Días pendientes que ya traía el período donde empieza la ventana del saldo: se descuentan de lo disponible.
+  const diasPendientesDelPeriodoAnterior = usoPorPeriodo ? (deudas[periodoInicioVentana(aniversarios, tipoEmpleado)] || 0) : 0;
+  // Para explicar el descuento: el cierre del período anterior (si trajo días pendientes) y el período vigente (si ya está en negativo).
+  // (los días pendientes que entran a la ventana vienen del cierre del período justo antes de donde empieza esa ventana)
+  const periodoDeLaDeuda = periodoInicioVentana(aniversarios, tipoEmpleado) - 1;
+  const cierreAnterior = diasPendientesDelPeriodoAnterior > 0 && periodoDeLaDeuda >= 0 && usoPorPeriodo
+    ? resumenCierrePeriodo(tipoEmpleado, uso, periodoDeLaDeuda) : null;
+  // Puede quedar NEGATIVO: vacaciones asignadas de más (ver el comentario de arriba).
+  const diasDisponibles = diasCorrespondientes - diasTomados - diasRebajados - diasPendientesDelPeriodoAnterior;
 
   // Proyección al próximo aniversario (sin contar solicitudes nuevas):
   //  - servicio: el saldo se reinicia, queda el monto fresco del nuevo período.
@@ -193,13 +262,18 @@ function calcularSaldo(fechaIngreso, diasTomados, tipoEmpleado, fechaReferencia 
   // Días que se pierden en el próximo aniversario si no se toman antes (sin contar solicitudes nuevas):
   //  - servicio: todo lo que le quede, porque cada aniversario reinicia el saldo.
   //  - planilla: lo que no sea del período vigente (los días del período anterior ya no se acumulan más).
-  let diasPorVencer = diasDisponibles;
+  let diasPorVencer = Math.max(0, diasDisponibles);
   if (acumulable) {
-    const tomadosActual = periodoActual.diasTomados ?? diasTomados;
-    const rebajadosActual = periodoActual.diasRebajados ?? diasRebajados;
-    proyeccion = Math.max(0, diasPeriodoActual + diasQueGanaraProximoAniversario - tomadosActual - rebajadosActual);
     const seQuedaDelPeriodoActual = Math.max(0, diasPeriodoActual - tomadosActual - rebajadosActual);
     diasPorVencer = Math.max(0, diasDisponibles - seQuedaDelPeriodoActual);
+  }
+  // Proyección: cómo queda el saldo apenas empiece el próximo período (sin contar solicitudes nuevas), con los días pendientes
+  // con los que cierre este período ya descontados. Sin días pendientes es el monto del nuevo período (más lo que se acumule, en planilla).
+  {
+    const proximo = aniversarios + 1;
+    const inicioProyeccion = periodoInicioVentana(proximo, tipoEmpleado);
+    proyeccion = -(deudas[inicioProyeccion] || 0);
+    for (let i = inicioProyeccion; i <= proximo; i++) proyeccion += diasBasePeriodoCerrado(i, tipoEmpleado) - (uso[i] || 0);
   }
 
   return {
@@ -211,7 +285,10 @@ function calcularSaldo(fechaIngreso, diasTomados, tipoEmpleado, fechaReferencia 
     diasCorrespondientes,   // período vigente + acumulados del período anterior
     diasTomados,            // aprobados desde el inicio de la ventana
     diasRebajados,          // rebajados manualmente por RRHH (cuenta de vacaciones) desde el inicio de la ventana
-    diasDisponibles,        // lo que puede solicitar HOY
+    diasDisponibles,        // lo que puede solicitar HOY (negativo si se le asignaron más días de los que tenía)
+    diasPendientesDelPeriodoAnterior, // días que quedaron en negativo al cerrar el período anterior y ya se descontaron de este
+    diasEnNegativo: Math.max(0, -diasDisponibles), // cuántos días debe: se descontarán del próximo período
+    cierreAnterior,         // por qué el período anterior cerró debiendo días (null si no aplica); el modelo agrega las vacaciones asignadas
     diasPorVencer,          // de los disponibles, los que se pierden en el próximo aniversario si no se toman (fecha: fechaProximoAniversario)
     fechaProximoAniversario: fechaProximoAniv.toISOString().substring(0, 10), //convierte un objeto date a un sting con 10 caracteres
     diasQueGanaraProximoAniversario,
@@ -240,5 +317,9 @@ module.exports = {
   proximoAniversario,
   diasCorrespondientesPeriodoActual,
   diasAcumuladosPeriodoAnterior,
+  periodoInicioVentana,
+  diasBasePeriodoCerrado,
+  deudasDeEntrada,
+  resumenCierrePeriodo,
   calcularSaldo
 };

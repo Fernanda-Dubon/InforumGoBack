@@ -46,6 +46,7 @@ async function revisarAniversarios() {
         `<p><strong>${empleado.nombre_completo}</strong> (${empleado.departamento_nombre}) cumplió hoy su aniversario N.º ${aniversarios} en la empresa.</p>
          <p>Ganó <strong>${diasGanados} días</strong> nuevos de vacaciones.</p>
          <p>Saldo total disponible ahora: <strong>${saldo.diasDisponibles} días</strong>${saldo.diasAcumulados > 0 ? ` (incluye ${saldo.diasAcumulados} días acumulados del período anterior, que ya no se podrán acumular más allá del próximo aniversario)` : ''}.</p>
+         ${saldo.diasPendientesDelPeriodoAnterior > 0 ? `<p>De esos días se descontaron <strong>${saldo.diasPendientesDelPeriodoAnterior} día(s) pendientes</strong> del período anterior (vacaciones que se le habían asignado de más).</p>` : ''}
          <p>Ingresa a InforumGo para gestionar su solicitud cuando corresponda.</p>`
       );
     }
