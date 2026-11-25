@@ -220,6 +220,13 @@ async function obtenerCorreosDestinatarios(departamentoIds) {
   return rows.map(r => r.email);
 }
 
+// Correo del usuario que creó el anuncio (null si no tiene o está inactivo).
+async function correoDelCreador(usuarioId) {
+  const [rows] = await pool.query(
+    `SELECT email FROM usuarios WHERE id = ? AND activo = 1 AND email IS NOT NULL AND email <> ''`, [usuarioId]);
+  return rows.length ? rows[0].email : null;
+}
+
 // Usuarios activos destinatarios de un anuncio (mismos criterios que obtenerCorreosDestinatarios), con nombre y correo.
 async function obtenerUsuariosDestinatarios(departamentoIds) {
   if (!departamentoIds || departamentoIds.length === 0) {
@@ -361,6 +368,7 @@ module.exports = {
   listarPendientesDeNotificar,
   obtenerCorreosDestinatarios,
   obtenerUsuariosDestinatarios,
+  correoDelCreador,
   responder,
   miRespuesta,
   respuestasDeUsuario,

@@ -1,8 +1,8 @@
 // Correos de los anuncios (publicación, cambio de un evento y recordatorio). Los usan las rutas y el proceso automático
 // de anuncios programados, para que el correo sea siempre el mismo.
 //  - Anuncio normal: igual que siempre.
-//  - Evento: agrega cuándo y dónde, el botón "Agregar a Google Calendar" y la invitación a confirmar asistencia en InforumGo.
-//    El enlace de la reunión virtual NO va en el correo: está solo en la plataforma.
+//  - Evento: agrega cuándo y dónde y avisa que hay una INVITACIÓN para agregarlo al calendario. El correo NO lleva ningún enlace
+//    de Google Calendar ni el de la reunión virtual: los dos están solo dentro del anuncio, en InforumGo (ahí también se confirma).
 const { enlaceFront, botonEnlaceHtml } = require('./enlaces');
 const { textoCuando } = require('./eventoAnuncio');
 
@@ -12,18 +12,7 @@ function escaparHtml(texto) {
 
 const rutaAnuncio = (anuncio) => '/novedades/anuncios/' + anuncio.id;
 
-// Botón que abre Google Calendar con el evento ya lleno (funciona con Gmail personal y corporativo).
-function botonGoogleCalendar(url) {
-  return `<p style="margin:0 0 4px;color:#555;font-size:13px">Agrega el evento a tu calendario:</p>
-  <p style="margin: 8px 0 10px;">
-    <a href="${url}" style="background:#1A73E8; color:#ffffff; padding:11px 20px; border-radius:6px; text-decoration:none; font-weight:bold; display:inline-block;">Agregar a Google Calendar</a>
-  </p>
-  <p style="color:#888; font-size:12px; margin:0;">Se abrirá Google Calendar con el evento ya lleno: solo pulsa "Guardar". Si el botón no funciona, copia este enlace en tu navegador:<br>
-    <a href="${url}" style="color:#2563EB; word-break:break-all;">${url}</a>
-  </p>`;
-}
-
-// Bloque con los datos del evento, el botón de Google Calendar y la invitación a confirmar.
+// Bloque con los datos del evento y el aviso de la invitación para agregarlo al calendario (el enlace está dentro de InforumGo).
 function bloqueEvento(anuncio) {
   const virtual = !!anuncio.evento_enlace_virtual;
   return `<div style="border:1px solid #d9e2ec;border-radius:8px;padding:12px 16px;margin:14px 0;background:#f7fafc">
@@ -32,9 +21,9 @@ function bloqueEvento(anuncio) {
       ${anuncio.evento_lugar ? `<p style="margin:0 0 4px"><strong>Dónde:</strong> ${escaparHtml(anuncio.evento_lugar)}</p>` : ''}
       ${virtual ? '<p style="margin:0 0 4px"><strong>Reunión virtual:</strong> el enlace para unirte está en InforumGo.</p>' : ''}
     </div>
-    ${anuncio.enlace_google_calendar ? botonGoogleCalendar(anuncio.enlace_google_calendar) : ''}
-    <p style="margin:14px 0 4px;color:#555;font-size:13px">Confirma si asistirás desde la plataforma:</p>
-    ${botonEnlaceHtml(enlaceFront(rutaAnuncio(anuncio)), 'Confirmar asistencia en InforumGo', 'confirmar tu asistencia')}`;
+    <p style="margin:14px 0 4px"><strong>Tienes una invitación para agregar este evento a tu calendario.</strong></p>
+    <p style="margin:0 0 4px;color:#555;font-size:13px">Ingresa a InforumGo: dentro del anuncio encontrarás la invitación para agregarlo a tu Google Calendar y podrás confirmar si asistirás.</p>
+    ${botonEnlaceHtml(enlaceFront(rutaAnuncio(anuncio)), 'Abrir el evento en InforumGo', 'ver la invitación y confirmar tu asistencia')}`;
 }
 
 // Publicación del anuncio. Si no es evento, el correo queda exactamente como antes.
@@ -54,7 +43,16 @@ function correoCambioEvento(anuncio) {
     html: `<p><strong>Cambió el evento "${escaparHtml(anuncio.titulo)}".</strong> Estos son los datos actualizados:</p>
      ${bloqueEvento(anuncio)}
      <p>Tu respuesta de asistencia se mantiene; si necesitas cambiarla, hazlo en la plataforma.</p>
-     <p style="color:#888; font-size:12px;">Si ya habías agregado el evento a tu Google Calendar, usa el botón nuevo y elimina el anterior.</p>`
+     <p style="color:#888; font-size:12px;">Si ya habías agregado el evento a tu Google Calendar, vuelve a agregarlo desde InforumGo con los datos nuevos y elimina el anterior.</p>`
+  };
+}
+
+// Aviso para quien CREÓ el evento (si no está entre los invitados, también se le avisa para que lo agregue a su calendario).
+function correoCreadorEvento(anuncio) {
+  return {
+    asunto: `📅 Creaste el evento: ${anuncio.titulo}`,
+    html: `<p>Publicaste el evento <strong>${escaparHtml(anuncio.titulo)}</strong>.</p>
+     ${bloqueEvento(anuncio).replace('Tienes una invitación para agregar este evento a tu calendario.', 'Agrega también este evento a tu calendario.').replace('dentro del anuncio encontrarás la invitación para agregarlo a tu Google Calendar y podrás confirmar si asistirás.', 'dentro del anuncio encontrarás el enlace para agregarlo a tu Google Calendar y podrás ver quién asistirá.')}`
   };
 }
 
@@ -68,4 +66,4 @@ function correoRecordatorio(anuncio) {
   };
 }
 
-module.exports = { correoPublicacion, correoCambioEvento, correoRecordatorio };
+module.exports = { correoPublicacion, correoCambioEvento, correoRecordatorio, correoCreadorEvento };

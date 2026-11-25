@@ -4,11 +4,10 @@ const requierePermiso = require('../middleware/requierePermiso');
 const anuncioModel = require('../models/anuncio.model');
 const departamentoModel = require('../models/departamento.model');
 const { obtenerEmpleadoDeUsuario } = require('../models/usuario.model');
-const { enviarCorreo } = require('../utils/mailer');
 const { uploadAnuncio, MAX_ARCHIVOS, mensajeErrorSubida } = require('../middleware/uploadAnuncio');
 const { borrarDeCloudinary, borrarSubidos, urlFirmada, aArchivosParaGuardar } = require('../utils/archivosCloudinary');
 const { leerEvento, ahoraHonduras, normalizarFechaHora } = require('../utils/eventoAnuncio');
-const { correoPublicacion, correoCambioEvento } = require('../utils/anuncioCorreo');
+const { enviarPublicacion, enviarCambioEvento } = require('../utils/anuncioAvisos');
 
 const router = express.Router();
 
@@ -100,21 +99,17 @@ async function empleadosSinUsuarioSeguro(departamentoIds) {
   }
 }
 
+// Aviso de publicación (a los destinatarios y, si es un evento, también a quien lo creó): ver utils/anuncioAvisos.js
 async function notificarPublicacion(anuncio) {
-  const correos = await anuncioModel.obtenerCorreosDestinatarios(anuncio.departamento_ids);
-  if (correos.length === 0) return;
-
-  const { asunto, html } = correoPublicacion(anuncio);
-  await enviarCorreo(correos, asunto, html);
+  await enviarPublicacion(anuncio);
 }
 
 // Aviso de que un evento ya publicado cambió. Es secundario: si el correo falla, el cambio ya quedó guardado.
-async function notificarCambioEvento(anuncio, correoFn = correoCambioEvento) {
+// Si un anuncio ya publicado se acaba de convertir en evento, se envía la invitación (como una publicación nueva).
+async function notificarCambioEvento(anuncio, esConversionAEvento = false) {
   try {
-    const correos = await anuncioModel.obtenerCorreosDestinatarios(anuncio.departamento_ids);
-    if (correos.length === 0) return;
-    const { asunto, html } = correoFn(anuncio);
-    await enviarCorreo(correos, asunto, html);
+    if (esConversionAEvento) await enviarPublicacion(anuncio);
+    else await enviarCambioEvento(anuncio);
   } catch (err) {
     console.error('No se pudo enviar el aviso de cambio del evento:', err);
   }
@@ -401,7 +396,7 @@ router.put('/:id', verificarToken, requierePermiso('anuncios.editar'), subirArch
       try {
         if (anuncio.es_evento && cambios.horario) await anuncioModel.reiniciarRecordatorios(anuncio.id);
         const actualizado = await anuncioModel.buscarPorId(anuncio.id);
-        await notificarCambioEvento(actualizado, anuncio.es_evento ? correoCambioEvento : correoPublicacion);
+        await notificarCambioEvento(actualizado, !anuncio.es_evento);
       } catch (errAviso) {
         console.error('No se pudo avisar del cambio del evento:', errAviso);
       }

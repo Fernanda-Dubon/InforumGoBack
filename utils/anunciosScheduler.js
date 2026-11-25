@@ -1,7 +1,8 @@
 const cron = require('node-cron'); //librería node-cron (Ejecuta una función automáticamente cada cierto tiempo)
 const anuncioModel = require('../models/anuncio.model');
 const { enviarCorreo } = require('./mailer');
-const { correoPublicacion, correoRecordatorio } = require('./anuncioCorreo');
+const { correoRecordatorio } = require('./anuncioCorreo');
+const { enviarPublicacion } = require('./anuncioAvisos');
 const { ahoraHonduras } = require('./eventoAnuncio');
 
 const PAUSA_ENTRE_CORREOS_MS = 600; // el servicio de correo permite 2 envíos por segundo
@@ -11,12 +12,8 @@ async function revisarAnunciosProgramados() { //Función asíncrona
   const pendientes = await anuncioModel.listarPendientesDeNotificar();
 
   for (const anuncio of pendientes) { //arreglo de correos pendientes
-    const correos = await anuncioModel.obtenerCorreosDestinatarios(anuncio.departamento_ids);
-
-    if (correos.length > 0) {
-      const { asunto, html } = correoPublicacion(anuncio); // si es un evento, incluye cuándo, dónde y el botón de Google Calendar
-      await enviarCorreo(correos, asunto, html);
-    }
+    // Si es un evento: cuándo, dónde y el aviso de la invitación (sin enlaces en el correo); y también se le avisa a quien lo creó.
+    await enviarPublicacion(anuncio);
 
     await anuncioModel.marcarNotificado(anuncio.id); //Evita duplicados, ya que marca como notificado un correo enviado
   }
