@@ -12,6 +12,21 @@ async function crear(datos) {
   return result.insertId;
 }
 
+// Vacaciones ASIGNADAS por un jefe o por quien tenga el permiso: se crean directamente Aprobadas (sin pasar por aprobación),
+// así que se rebajan del saldo del empleado al instante. Queda el registro de quién las asignó y cuándo.
+// creado_por y revisado_por son quien asignó (el empleado no las pidió).
+async function crearAsignada(datos) {
+  const [result] = await pool.query(
+    `INSERT INTO solicitudes_vacaciones
+      (empleado_id, fecha_inicio, fecha_fin, dias_solicitados, medio_dia, motivo, estado,
+       creado_por_usuario_id, revisado_por_usuario_id, fecha_revision, asignado_por_usuario_id, asignado_en)
+     VALUES (?, ?, ?, ?, ?, ?, 'Aprobado', ?, ?, NOW(), ?, NOW())`,
+    [datos.empleadoId, datos.fechaInicio, datos.fechaFin, datos.diasSolicitados, datos.medioDia || null, datos.motivo || null,
+     datos.asignadoPorUsuarioId, datos.asignadoPorUsuarioId, datos.asignadoPorUsuarioId]
+  );
+  return result.insertId;
+}
+
 async function listarTodas() {
   const [rows] = await pool.query(
     `SELECT v.*, e.nombre_completo, e.codigo, e.fecha_ingreso, d.nombre AS departamento_nombre,
@@ -63,7 +78,7 @@ async function buscarPorId(id) {
   const [rows] = await pool.query(
     `SELECT v.*, e.nombre_completo, e.codigo, e.departamento_id, e.fecha_ingreso,
             d.nombre AS departamento_nombre, e.tipo_empleado, p.nombre AS puesto_nombre, ur.nombre AS revisado_por_nombre,
-            uc.nombre AS cancelado_por_nombre, ua.nombre AS acortado_por_nombre
+            uc.nombre AS cancelado_por_nombre, ua.nombre AS acortado_por_nombre, uas.nombre AS asignado_por_nombre
      FROM solicitudes_vacaciones v
      JOIN empleados e ON e.id = v.empleado_id
      JOIN departamentos d ON d.id = e.departamento_id
@@ -71,6 +86,7 @@ async function buscarPorId(id) {
      LEFT JOIN usuarios ur ON ur.id = v.revisado_por_usuario_id
      LEFT JOIN usuarios uc ON uc.id = v.cancelado_por_usuario_id
      LEFT JOIN usuarios ua ON ua.id = v.acortado_por_usuario_id
+     LEFT JOIN usuarios uas ON uas.id = v.asignado_por_usuario_id
      WHERE v.id = ?`,
     [id]
   );
@@ -232,6 +248,7 @@ async function marcarNotificadoRegreso(id) {
 
 module.exports = {
   crear,
+  crearAsignada,
   listarTodas,
   listarPorDepartamentos,
   listarPorEmpleado,

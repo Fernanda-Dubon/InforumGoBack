@@ -91,6 +91,124 @@ router.get('/saldo/:empleadoId', verificarToken, requierePermiso('vacaciones.ver
   }
 });
 
+// ---- Asignar vacaciones a un empleado (permiso vacaciones.asignar) ----
+// Quien lidera departamentos asigna a los empleados activos de esos departamentos; quien tiene "general.ver_toda_empresa"
+// asigna a cualquier empleado activo. Nadie se asigna a sí mismo. La solicitud se crea ya APROBADA y se rebaja del saldo.
+async function empleadosAsignables(req) {
+  const miEmpleado = await obtenerEmpleadoDeUsuario(req.usuario.id);
+  const lista = veTodaLaEmpresa(req)
+    ? await empleadoModel.listarActivosPorDepartamentos(null)
+    : await empleadoModel.listarActivosPorDepartamentos(await departamentosLideradosPor(req.usuario.id));
+  return { miEmpleadoId: miEmpleado ? miEmpleado.id : null, lista: lista.filter(e => !miEmpleado || e.id !== miEmpleado.id) };
+}
+
+// GET /api/vacaciones/asignables -> empleados a los que puede asignar, con sus días disponibles
+// IMPORTANTE: va ANTES de GET /:id, o Express confunde "asignables" con un ID de solicitud.
+router.get('/asignables', verificarToken, requierePermiso('vacaciones.asignar'), async (req, res) => {
+  try {
+    const { lista } = await empleadosAsignables(req);
+    const filas = await Promise.all(lista.map(async e => {
+      const saldo = await vacacionModel.obtenerSaldoEmpleado(e.id, e.fecha_ingreso, e.tipo_empleado);
+      return {
+        id: e.id, codigo: e.codigo, nombre_completo: e.nombre_completo, departamento_id: e.departamento_id,
+        departamento_nombre: e.departamento_nombre, puesto_nombre: e.puesto_nombre, tipo_empleado: e.tipo_empleado,
+        diasDisponibles: saldo.diasDisponibles
+      };
+    }));
+    res.json(filas);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ mensaje: 'Error al obtener los empleados' });
+  }
+});
+
+// POST /api/vacaciones/asignar  { empleadoId, fechaInicio, fechaFin, medioDia?, motivo? }
+router.post('/asignar', verificarToken, requierePermiso('vacaciones.asignar'), async (req, res) => {
+  try {
+    const { empleadoId, fechaInicio, fechaFin, motivo } = req.body;
+    if (!empleadoId || !fechaInicio || !fechaFin) {
+      return res.status(400).json({ mensaje: 'Selecciona al empleado e indica las fechas de inicio y fin' });
+    }
+
+    const { miEmpleadoId, lista } = await empleadosAsignables(req);
+    if (miEmpleadoId !== null && Number(empleadoId) === miEmpleadoId) {
+      return res.status(403).json({ mensaje: 'No puedes asignarte vacaciones a ti mismo. Debe hacerlo otro usuario con ese permiso.' });
+    }
+    const empleado = lista.find(e => e.id === Number(empleadoId));
+    if (!empleado) {
+      return res.status(403).json({ mensaje: 'Solo puedes asignar vacaciones a empleados activos de tu equipo' });
+    }
+
+    // Sin la antelación de 2 días, pero no antes de hoy
+    if (!fechaEsHoyOFutura(fechaInicio)) {
+      return res.status(400).json({ mensaje: 'La fecha de inicio no puede ser anterior a hoy' });
+    }
+    if (fechaFin < fechaInicio) {
+      return res.status(400).json({ mensaje: 'La fecha fin no puede ser anterior a la fecha inicio' });
+    }
+    const errorFechas = validarFechasLaborables(fechaInicio, fechaFin);
+    if (errorFechas) return res.status(400).json({ mensaje: errorFechas });
+    const errorFeriado = await validarFechasNoFeriado(fechaInicio, fechaFin);
+    if (errorFeriado) return res.status(400).json({ mensaje: errorFeriado });
+
+    const verMedioDia = validarMedioDia(req.body.medioDia, fechaInicio, fechaFin);
+    if (verMedioDia.error) return res.status(400).json({ mensaje: verMedioDia.error });
+    const medioDia = verMedioDia.medioDia;
+
+    const feriadosEnRango = await feriadoModel.listarFechasEnRango(fechaInicio, fechaFin);
+    const diasSolicitados = medioDia ? 0.5 : contarDiasLaborables(fechaInicio, fechaFin, feriadosEnRango);
+    const saldo = await vacacionModel.obtenerSaldoEmpleado(empleado.id, empleado.fecha_ingreso, empleado.tipo_empleado);
+    if (diasSolicitados > saldo.diasDisponibles) {
+      return res.status(400).json({
+        mensaje: `${empleado.nombre_completo} solo tiene ${saldo.diasDisponibles} días disponibles y se le están asignando ${diasSolicitados}`
+      });
+    }
+
+    const conflicto = await disponibilidadModel.existeTraslape(empleado.id, fechaInicio, fechaFin);
+    if (conflicto) {
+      return res.status(409).json({
+        mensaje: `${empleado.nombre_completo} ya tiene un(a) ${conflicto.tipo} registrado(a) del ${formatearFecha(conflicto.fecha_inicio)} al ${formatearFecha(conflicto.fecha_fin)} que se traslapa con estas fechas.`
+      });
+    }
+
+    const motivoTexto = String(motivo || '').trim().slice(0, 255) || null;
+    const id = await vacacionModel.crearAsignada({
+      empleadoId: empleado.id, fechaInicio, fechaFin, diasSolicitados, medioDia, motivo: motivoTexto, asignadoPorUsuarioId: req.usuario.id
+    });
+
+    // Aviso (nunca impide que la asignación quede guardada)
+    try {
+      const correoEmpleado = await vacacionModel.obtenerCorreoUsuarioDelEmpleado(empleado.id);
+      const correoJefe = await vacacionModel.obtenerCorreoJefeDeEmpleado(empleado.id);
+      const correosRRHH = await vacacionModel.obtenerCorreosRRHH();
+      const destinatarios = [...new Set([correoEmpleado, correoJefe, ...correosRRHH].filter(Boolean))];
+      if (destinatarios.length > 0) {
+        const escapar = (t) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        await enviarCorreo(
+          destinatarios,
+          `Vacaciones asignadas — ${empleado.nombre_completo}`,
+          `<p>Se le asignaron vacaciones a <strong>${escapar(empleado.nombre_completo)}</strong> (${escapar(empleado.departamento_nombre)}).</p>
+           <p><strong>Del:</strong> ${fechaCorta(fechaInicio)} <strong>al:</strong> ${fechaCorta(fechaFin)} (${medioDia ? textoDiasSolicitados(diasSolicitados, medioDia) : `${diasSolicitados} días laborables`})</p>
+           <p><strong>Saldo después de la asignación:</strong> ${saldo.diasDisponibles - diasSolicitados} días</p>
+           ${motivoTexto ? `<p><strong>Motivo:</strong> ${escapar(motivoTexto)}</p>` : ''}
+           <p>Ya están aprobadas y se descontaron de su saldo.</p>
+           ${botonEnlaceHtml(enlaceFront('/rrhh/vacaciones/' + id), 'Ver vacaciones')}`
+        );
+      }
+    } catch (errCorreo) {
+      console.error('No se pudo avisar la asignación de vacaciones:', errCorreo.message);
+    }
+
+    res.status(201).json({
+      id, diasSolicitados,
+      mensaje: `Vacaciones asignadas a ${empleado.nombre_completo}: ${medioDia ? 'medio día' : diasSolicitados + ' día(s)'}, rebajadas de su saldo`
+    });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ mensaje: 'Error al asignar las vacaciones' });
+  }
+});
+
 // GET /api/vacaciones/equipo -> lista del equipo con sus días de vacaciones disponibles (solo lectura).
 // Quien lidera departamentos ve a los empleados activos de esos departamentos (incluido él mismo si pertenece a uno);
 // quien tiene "general.ver_toda_empresa" ve a todos los empleados activos. El filtro lo hace el servidor.
@@ -421,7 +539,14 @@ async function validarGestionDeAprobada(req) {
   const solicitud = await vacacionModel.buscarPorId(req.params.id);
   if (!solicitud) return { error: { status: 404, mensaje: 'Solicitud no encontrada' } };
 
-  if (solicitud.creado_por_usuario_id === req.usuario.id) {
+  // Lo propio: si la pidió el empleado, quien la creó; si la ASIGNÓ otra persona, la creó quien asignó (que sí puede corregirla),
+  // y lo propio es que el empleado sea quien está gestionando.
+  let esPropia = solicitud.creado_por_usuario_id === req.usuario.id;
+  if (solicitud.asignado_por_usuario_id) {
+    const miEmpleado = await obtenerEmpleadoDeUsuario(req.usuario.id);
+    esPropia = !!miEmpleado && miEmpleado.id === solicitud.empleado_id;
+  }
+  if (esPropia) {
     return { error: { status: 403, mensaje: 'No puedes cancelar ni acortar tus propias vacaciones. Debe hacerlo otro usuario de RRHH o Administración.' } };
   }
   if (!veTodaLaEmpresa(req)) {
