@@ -7,6 +7,8 @@ const { obtenerEmpleadoDeUsuario } = require('../models/usuario.model');
 const { enviarCorreo } = require('../utils/mailer');
 const { uploadAnuncio, MAX_ARCHIVOS, mensajeErrorSubida } = require('../middleware/uploadAnuncio');
 const { borrarDeCloudinary, borrarSubidos, urlFirmada, aArchivosParaGuardar } = require('../utils/archivosCloudinary');
+const { leerEvento, ahoraHonduras, normalizarFechaHora } = require('../utils/eventoAnuncio');
+const { correoPublicacion, correoCambioEvento } = require('../utils/anuncioCorreo');
 
 const router = express.Router();
 
@@ -102,21 +104,54 @@ async function notificarPublicacion(anuncio) {
   const correos = await anuncioModel.obtenerCorreosDestinatarios(anuncio.departamento_ids);
   if (correos.length === 0) return;
 
-  await enviarCorreo(
-    correos,
-    `📢 ${anuncio.titulo}`,
-    `<p><strong>${anuncio.titulo}</strong></p>
-     <p>${anuncio.contenido.replace(/\n/g, '<br>')}</p>
-     ${anuncio.total_archivos > 0 ? `<p>📎 Este anuncio incluye ${anuncio.total_archivos} archivo(s) adjunto(s). Ingresa a InforumGo para verlos.</p>` : ''}
-     <p style="color:#888; font-size:12px;">Ingresa a InforumGo para ver el anuncio completo.</p>`
-  );
+  const { asunto, html } = correoPublicacion(anuncio);
+  await enviarCorreo(correos, asunto, html);
+}
+
+// Aviso de que un evento ya publicado cambió. Es secundario: si el correo falla, el cambio ya quedó guardado.
+async function notificarCambioEvento(anuncio, correoFn = correoCambioEvento) {
+  try {
+    const correos = await anuncioModel.obtenerCorreosDestinatarios(anuncio.departamento_ids);
+    if (correos.length === 0) return;
+    const { asunto, html } = correoFn(anuncio);
+    await enviarCorreo(correos, asunto, html);
+  } catch (err) {
+    console.error('No se pudo enviar el aviso de cambio del evento:', err);
+  }
+}
+
+// Respuesta de asistencia del usuario a cada anuncio que es evento ('Si' | 'No' | null).
+async function conMiAsistencia(req, anuncios) {
+  const ids = anuncios.filter(a => a.es_evento).map(a => a.id);
+  const mapa = await anuncioModel.respuestasDeUsuario(req.usuario.id, ids);
+  return anuncios.map(a => (a.es_evento ? { ...a, mi_asistencia: mapa[a.id] || null } : a));
+}
+
+const yaPublicado = (anuncio) => new Date(anuncio.fecha_publicacion) <= new Date();
+
+// Fechas del evento. El inicio debe ser futuro (hora de Honduras) y no antes de la publicación del anuncio.
+// Devuelve el mensaje de error o null.
+function validarFechasEvento(evento, fechaPublicacion, validarInicioFuturo) {
+  if (validarInicioFuturo) {
+    if (evento.inicio <= ahoraHonduras()) return 'El evento debe empezar en una fecha y hora futura';
+    if (evento.inicio < ahoraHonduras(new Date(fechaPublicacion))) return 'El evento no puede empezar antes de la fecha de publicación del anuncio';
+  }
+  return null;
+}
+
+// Cambió algo del evento que las personas deben saber (cuándo, dónde o el enlace de la reunión)?
+function cambioElEvento(anterior, nuevo) {
+  return {
+    horario: normalizarFechaHora(anterior.evento_inicio) !== nuevo.inicio || normalizarFechaHora(anterior.evento_fin) !== nuevo.fin,
+    lugarOEnlace: (anterior.evento_lugar || null) !== (nuevo.lugar || null) || (anterior.evento_enlace_virtual || null) !== (nuevo.enlaceVirtual || null)
+  };
 }
 
 // GET /api/anuncios
 router.get('/', verificarToken, requierePermiso('anuncios.ver'), async (req, res) => {
   try {
     if (veTodaLaEmpresa(req)) {
-      return res.json(await anuncioModel.listarTodos());
+      return res.json(await conMiAsistencia(req, await anuncioModel.listarTodos()));
     }
 
     const idsLiderados = await departamentosLideradosPor(req.usuario.id);
@@ -125,7 +160,7 @@ router.get('/', verificarToken, requierePermiso('anuncios.ver'), async (req, res
     if (empleado) misDeptos.add(empleado.departamento_id);
 
     const anuncios = await anuncioModel.listarVisiblesPara([...misDeptos], idsLiderados.length > 0);
-    res.json(anuncios);
+    res.json(await conMiAsistencia(req, anuncios));
   } catch (err) {
     console.error(err);
     res.status(500).json({ mensaje: 'Error al obtener los anuncios' });
@@ -140,13 +175,55 @@ router.get('/:id', verificarToken, requierePermiso('anuncios.ver'), async (req, 
 
     const archivos = await anuncioModel.listarArchivos(anuncio.id);
     // La ruta interna en Cloudinary no se expone; se descarga por /:id/archivos/:archivoId
+    const [conAsistencia] = await conMiAsistencia(req, [anuncio]);
     res.json({
-      ...anuncio,
+      ...conAsistencia,
       archivos: archivos.map(a => ({ id: a.id, nombre: a.archivo_nombre, mime: a.archivo_mime }))
     });
   } catch (err) {
     console.error(err);
     res.status(500).json({ mensaje: 'Error al obtener el anuncio' });
+  }
+});
+
+// POST /api/anuncios/:id/asistencia -> confirmar o cambiar la asistencia a un evento. Solo desde la plataforma.
+router.post('/:id/asistencia', verificarToken, requierePermiso('anuncios.ver'), async (req, res) => {
+  try {
+    const respuesta = req.body && req.body.respuesta;
+    if (respuesta !== 'Si' && respuesta !== 'No') {
+      return res.status(400).json({ mensaje: 'La respuesta debe ser "Si" o "No"' });
+    }
+    const anuncio = await anuncioModel.buscarPorId(req.params.id);
+    if (!anuncio) return res.status(404).json({ mensaje: 'Anuncio no encontrado' });
+    if (!anuncio.es_evento) return res.status(400).json({ mensaje: 'Este anuncio no es un evento' });
+    if (!(await puedeVerAnuncio(req, anuncio))) return res.status(403).json({ mensaje: 'No tienes permiso para responder a este evento' });
+    if (!yaPublicado(anuncio)) return res.status(409).json({ mensaje: 'El anuncio todavía no está publicado' });
+    if (normalizarFechaHora(anuncio.evento_fin) <= ahoraHonduras()) {
+      return res.status(409).json({ mensaje: 'El evento ya terminó: ya no se puede cambiar la asistencia' });
+    }
+
+    await anuncioModel.responder(anuncio.id, req.usuario.id, respuesta);
+    res.json({ mi_asistencia: respuesta, mensaje: respuesta === 'Si' ? 'Asistencia confirmada' : 'Quedó registrado que no podrás asistir' });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ mensaje: 'Error al guardar tu respuesta' });
+  }
+});
+
+// GET /api/anuncios/:id/asistencias -> quién asistirá, quién no y quién no ha respondido.
+// Solo el creador del anuncio o quien tenga el permiso de administrar anuncios.
+router.get('/:id/asistencias', verificarToken, requierePermiso('anuncios.ver'), async (req, res) => {
+  try {
+    const anuncio = await anuncioModel.buscarPorId(req.params.id);
+    if (!anuncio) return res.status(404).json({ mensaje: 'Anuncio no encontrado' });
+    if (!anuncio.es_evento) return res.status(400).json({ mensaje: 'Este anuncio no es un evento' });
+    if (!(puedeGestionarTodos(req) || anuncio.creado_por_usuario_id === req.usuario.id)) {
+      return res.status(403).json({ mensaje: 'Solo quien creó el anuncio o administra los anuncios puede ver quién asistirá' });
+    }
+    res.json(await anuncioModel.listarRespuestas(anuncio));
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ mensaje: 'Error al obtener las respuestas' });
   }
 });
 
@@ -182,6 +259,12 @@ router.post('/', verificarToken, requierePermiso('anuncios.crear'), subirArchivo
       return res.status(400).json({ mensaje: 'El título y el contenido son obligatorios' });
     }
 
+    const leido = leerEvento(req.body);
+    if (leido.error) {
+      await borrarSubidos(subidos);
+      return res.status(400).json({ mensaje: leido.error });
+    }
+
     const problema = await validarDepartamentosDestino(req, departamentoIds);
     if (problema) {
       await borrarSubidos(subidos);
@@ -191,13 +274,23 @@ router.post('/', verificarToken, requierePermiso('anuncios.crear'), subirArchivo
     const fecha = fechaPublicacion ? new Date(fechaPublicacion) : new Date();
     const esInmediato = fecha <= new Date();
 
+    if (leido.esEvento) {
+      const errorEvento = validarFechasEvento(leido.evento, fecha, true);
+      if (errorEvento) {
+        await borrarSubidos(subidos);
+        return res.status(400).json({ mensaje: errorEvento });
+      }
+    }
+
     const id = await anuncioModel.crear({
       titulo: titulo.trim(),
       contenido: contenido.trim(),
       departamentoIds,
       fechaPublicacion: fecha,
       notificado: esInmediato,
-      creadoPorUsuarioId: req.usuario.id
+      creadoPorUsuarioId: req.usuario.id,
+      esEvento: leido.esEvento,
+      evento: leido.evento
     });
 
     try {
@@ -234,6 +327,12 @@ router.put('/:id', verificarToken, requierePermiso('anuncios.editar'), subirArch
       return res.status(400).json({ mensaje: 'El título y el contenido son obligatorios' });
     }
 
+    const leido = leerEvento(req.body);
+    if (leido.error) {
+      await borrarSubidos(subidos);
+      return res.status(400).json({ mensaje: leido.error });
+    }
+
     const anuncio = await anuncioModel.buscarPorId(req.params.id);
     if (!anuncio) {
       await borrarSubidos(subidos);
@@ -266,11 +365,26 @@ router.put('/:id', verificarToken, requierePermiso('anuncios.editar'), subirArch
       return res.status(400).json({ mensaje: `Un anuncio puede tener como máximo ${MAX_ARCHIVOS} archivos adjuntos` });
     }
 
+    // Evento: un evento nuevo, o con otro horario, debe empezar en el futuro. Un evento que ya existe y no cambió de horario
+    // se puede seguir editando (por ejemplo, corregir un texto después de que terminó).
+    const nuevaFechaPublicacion = fechaPublicacion ? new Date(fechaPublicacion) : anuncio.fecha_publicacion;
+    let cambios = { horario: false, lugarOEnlace: false };
+    if (leido.esEvento) {
+      cambios = anuncio.es_evento ? cambioElEvento(anuncio, leido.evento) : { horario: true, lugarOEnlace: true };
+      const errorEvento = validarFechasEvento(leido.evento, nuevaFechaPublicacion, cambios.horario);
+      if (errorEvento) {
+        await borrarSubidos(subidos);
+        return res.status(400).json({ mensaje: errorEvento });
+      }
+    }
+
     await anuncioModel.actualizar(req.params.id, {
       titulo: titulo.trim(),
       contenido: contenido.trim(),
       departamentoIds,
-      fechaPublicacion: fechaPublicacion ? new Date(fechaPublicacion) : anuncio.fecha_publicacion
+      fechaPublicacion: nuevaFechaPublicacion,
+      esEvento: leido.esEvento,
+      evento: leido.evento
     });
 
     await anuncioModel.agregarArchivos(anuncio.id, aArchivosParaGuardar(subidos));
@@ -278,6 +392,19 @@ router.put('/:id', verificarToken, requierePermiso('anuncios.editar'), subirArch
     for (const archivo of aEliminar) {
       await anuncioModel.eliminarArchivo(archivo.id);
       await borrarDeCloudinary(archivo.archivo_ruta, archivo.archivo_mime);
+    }
+
+    // Evento ya publicado: si cambió cuándo/dónde/el enlace, se avisa a todos (las confirmaciones se mantienen) y, si cambió el
+    // horario, se vuelven a habilitar los recordatorios para la nueva hora. Si el anuncio ya publicado se convierte en evento, se
+    // envía la invitación. Si todavía está programado, el aviso normal sale con el evento incluido.
+    if (anuncio.notificado && leido.esEvento && (cambios.horario || cambios.lugarOEnlace)) {
+      try {
+        if (anuncio.es_evento && cambios.horario) await anuncioModel.reiniciarRecordatorios(anuncio.id);
+        const actualizado = await anuncioModel.buscarPorId(anuncio.id);
+        await notificarCambioEvento(actualizado, anuncio.es_evento ? correoCambioEvento : correoPublicacion);
+      } catch (errAviso) {
+        console.error('No se pudo avisar del cambio del evento:', errAviso);
+      }
     }
 
     const sinUsuario = await empleadosSinUsuarioSeguro(departamentoIds);
