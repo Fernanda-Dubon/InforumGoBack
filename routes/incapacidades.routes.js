@@ -15,6 +15,7 @@ const { enlaceFront, botonEnlaceHtml } = require('../utils/enlaces');
 const destinatarioModel = require('../models/destinatarioSolicitud.model');
 const { avisarResultadoADestinatarios } = require('../utils/destinatariosCorreo');
 const { avisarCancelacion } = require('../utils/avisoCancelacion');
+const { empleadosAsignables } = require('../utils/empleadosAsignables');
 
 const { fechaCorta } = require('../utils/formatoFecha');
 const { validarFechasNoFeriado } = require('../utils/feriadosSolicitud');
@@ -114,6 +115,108 @@ router.get('/', verificarToken, requierePermiso('incapacidades.ver'), async (req
     console.error(err);
     res.status(500).json({ mensaje: 'Error al obtener las incapacidades' });
   }
+});
+
+// ---------- Asignar incapacidades (permiso "incapacidades.asignar") ----------
+// Quien lidera departamentos asigna a los empleados activos de esos departamentos; quien ve toda la empresa, a cualquiera.
+// Nadie se asigna a sí mismo. La incapacidad se crea ya APROBADA (sin pasar por aprobación), queda registrado quién la asignó y no
+// afecta ningún saldo. Se pueden asignar desde hoy en adelante. La evidencia (PDF o imagen) es opcional al asignar.
+
+// GET /api/incapacidades/asignables -> empleados a los que puede asignar
+// IMPORTANTE: va ANTES de GET /:id, o Express confunde "asignables" con un ID.
+router.get('/asignables', verificarToken, requierePermiso('incapacidades.asignar'), async (req, res) => {
+  try {
+    const { lista } = await empleadosAsignables(req);
+    res.json(lista.map(e => ({
+      id: e.id, codigo: e.codigo, nombre_completo: e.nombre_completo, departamento_id: e.departamento_id,
+      departamento_nombre: e.departamento_nombre, puesto_nombre: e.puesto_nombre
+    })));
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ mensaje: 'Error al obtener los empleados' });
+  }
+});
+
+// POST /api/incapacidades/asignar  (multipart) { empleadoId, tipoIncapacidad, tipoOtro?, numeroIncapacidad?, fechaInicio, fechaFin, diagnostico, evidencia? }
+router.post('/asignar', verificarToken, requierePermiso('incapacidades.asignar'), (req, res) => {
+  uploadIncapacidad.single('evidencia')(req, res, async (err) => {
+    if (err) return res.status(400).json({ mensaje: err.message || 'Error al subir el archivo' });
+
+    // Si algo falla después de subir la evidencia, se borra el archivo para no dejarlo huérfano
+    const rechazar = async (status, mensaje) => {
+      if (req.file) await eliminarEvidencia(req.file.filename);
+      return res.status(status).json({ mensaje });
+    };
+
+    try {
+      const { empleadoId, tipoIncapacidad, tipoOtro, numeroIncapacidad, fechaInicio, fechaFin, diagnostico } = req.body;
+      if (!empleadoId || !tipoIncapacidad || !fechaInicio || !fechaFin || !String(diagnostico || '').trim()) {
+        return rechazar(400, 'Selecciona al empleado y completa el tipo, las fechas y el diagnóstico');
+      }
+      const numero = (numeroIncapacidad || '').trim();
+
+      const { miEmpleadoId, lista } = await empleadosAsignables(req);
+      if (miEmpleadoId !== null && Number(empleadoId) === miEmpleadoId) {
+        return rechazar(403, 'No puedes asignarte una incapacidad a ti mismo. Debe hacerlo otro usuario con ese permiso.');
+      }
+      const empleado = lista.find(e => e.id === Number(empleadoId));
+      if (!empleado) return rechazar(403, 'Solo puedes asignar incapacidades a empleados activos de tu equipo');
+
+      const validacionTipo = validarTipo(tipoIncapacidad, tipoOtro);
+      if (validacionTipo.error) return rechazar(400, validacionTipo.error);
+
+      if (!fechaEsHoyOFutura(fechaInicio)) return rechazar(400, 'La fecha de inicio no puede ser anterior a hoy');
+      if (fechaFin < fechaInicio) return rechazar(400, 'La fecha fin no puede ser anterior a la fecha inicio');
+      const errorFechas = validarFechasLaborables(fechaInicio, fechaFin);
+      if (errorFechas) return rechazar(400, errorFechas);
+      const errorFeriado = await validarFechasNoFeriado(fechaInicio, fechaFin);
+      if (errorFeriado) return rechazar(400, errorFeriado);
+
+      const duplicado = numero ? await incapacidadModel.buscarPorNumeroYEmpleado(empleado.id, numero) : null;
+      if (duplicado) return rechazar(409, `${empleado.nombre_completo} ya tiene una incapacidad registrada con este número`);
+
+      const conflicto = await disponibilidadModel.existeTraslape(empleado.id, fechaInicio, fechaFin);
+      if (conflicto) {
+        return rechazar(409, `${empleado.nombre_completo} ya tiene un(a) ${conflicto.tipo} registrado(a) del ${formatearFecha(conflicto.fecha_inicio)} al ${formatearFecha(conflicto.fecha_fin)} que se traslapa con estas fechas.`);
+      }
+
+      const id = await incapacidadModel.crearAsignada({
+        empleadoId: empleado.id, tipoIncapacidad, tipoOtro: validacionTipo.otro, numeroIncapacidad: numero,
+        fechaInicio, fechaFin, diagnostico: String(diagnostico).trim(),
+        archivoNombre: req.file ? req.file.originalname : '', archivoRuta: req.file ? req.file.filename : '', archivoMime: req.file ? req.file.mimetype : '',
+        asignadoPorUsuarioId: req.usuario.id
+      });
+
+      // Aviso (nunca impide que la asignación quede guardada)
+      try {
+        const correoEmpleado = await incapacidadModel.obtenerCorreoUsuarioDelEmpleado(empleado.id);
+        const correoJefe = await incapacidadModel.obtenerCorreoJefeDeEmpleado(empleado.id);
+        const correosRRHH = await incapacidadModel.obtenerCorreosRRHH();
+        const destinatarios = [...new Set([correoEmpleado, correoJefe, ...correosRRHH].filter(Boolean))];
+        if (destinatarios.length > 0) {
+          await enviarCorreo(
+            destinatarios,
+            `Incapacidad asignada — ${empleado.nombre_completo}`,
+            `<p>Se le asignó una incapacidad a <strong>${escaparHtml(empleado.nombre_completo)}</strong> (${escaparHtml(empleado.departamento_nombre)}).</p>
+             <p><strong>Tipo:</strong> ${validacionTipo.otro ? 'Otro: ' + escaparHtml(validacionTipo.otro) : tipoIncapacidad}</p>
+             ${numero ? `<p><strong>N.º de incapacidad:</strong> ${escaparHtml(numero)}</p>` : ''}
+             <p><strong>Del:</strong> ${fechaCorta(fechaInicio)} <strong>al:</strong> ${fechaCorta(fechaFin)}</p>
+             <p><strong>Diagnóstico:</strong> ${escaparHtml(String(diagnostico).trim())}</p>
+             <p>Ya está aprobada. No afecta el saldo de vacaciones.${req.file ? '' : ' No se adjuntó evidencia.'}</p>
+             ${botonEnlaceHtml(enlaceFront('/rrhh/incapacidades/' + id), 'Ver incapacidad')}`
+          );
+        }
+      } catch (errCorreo) {
+        console.error('No se pudo avisar la asignación de la incapacidad:', errCorreo.message);
+      }
+
+      res.status(201).json({ id, mensaje: `Incapacidad asignada a ${empleado.nombre_completo}: queda aprobada y registrada` });
+    } catch (errGeneral) {
+      console.error(errGeneral);
+      if (req.file) await eliminarEvidencia(req.file.filename);
+      res.status(500).json({ mensaje: 'Error al asignar la incapacidad' });
+    }
+  });
 });
 
 router.get('/empleado/:empleadoId', verificarToken, requierePermiso('incapacidades.ver'), async (req, res) => {
@@ -381,7 +484,14 @@ router.put('/:id/cancelar', verificarToken, requierePermiso('incapacidades.cance
     const incapacidad = await incapacidadModel.buscarPorId(req.params.id);
     if (!incapacidad) return res.status(404).json({ mensaje: 'Incapacidad no encontrada' });
 
-    if (incapacidad.creado_por_usuario_id === req.usuario.id) {
+    // Lo propio: si la pidió el empleado, quien la creó; si la ASIGNÓ otra persona, la creó quien asignó (que sí puede corregirla)
+    // y lo propio es que el empleado sea quien está gestionando.
+    let esPropia = incapacidad.creado_por_usuario_id === req.usuario.id;
+    if (incapacidad.asignado_por_usuario_id) {
+      const miEmpleado = await obtenerEmpleadoDeUsuario(req.usuario.id);
+      esPropia = !!miEmpleado && miEmpleado.id === incapacidad.empleado_id;
+    }
+    if (esPropia) {
       return res.status(403).json({ mensaje: 'No puedes cancelar tu propia incapacidad. Debe hacerlo otro usuario de RRHH o Administración.' });
     }
     if (!veTodaLaEmpresa(req)) {

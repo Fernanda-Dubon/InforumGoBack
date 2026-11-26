@@ -13,6 +13,7 @@ const { enlaceFront, botonEnlaceHtml } = require('../utils/enlaces');
 const destinatarioModel = require('../models/destinatarioSolicitud.model');
 const { avisarResultadoADestinatarios } = require('../utils/destinatariosCorreo');
 const { avisarCancelacion } = require('../utils/avisoCancelacion');
+const { empleadosAsignables } = require('../utils/empleadosAsignables');
 
 const { fechaCorta } = require('../utils/formatoFecha');
 const { validarFechasNoFeriado } = require('../utils/feriadosSolicitud');
@@ -90,6 +91,99 @@ router.get('/', verificarToken, requierePermiso('permisos.ver'), async (req, res
   } catch (err) {
     console.error(err);
     res.status(500).json({ mensaje: 'Error al obtener las solicitudes' });
+  }
+});
+
+// ---------- Asignar permisos (permiso "permisos.asignar") ----------
+// Quien lidera departamentos asigna a los empleados activos de esos departamentos; quien ve toda la empresa, a cualquiera.
+// Nadie se asigna a sí mismo. El permiso se crea ya APROBADO (sin pasar por aprobación), queda registrado quién lo asignó y no
+// afecta ningún saldo. Se pueden asignar desde hoy en adelante (no fechas pasadas).
+
+// GET /api/solicitudes-permiso/asignables -> empleados a los que puede asignar
+// IMPORTANTE: va ANTES de GET /:id, o Express confunde "asignables" con un ID de solicitud.
+router.get('/asignables', verificarToken, requierePermiso('permisos.asignar'), async (req, res) => {
+  try {
+    const { lista } = await empleadosAsignables(req);
+    res.json(lista.map(e => ({
+      id: e.id, codigo: e.codigo, nombre_completo: e.nombre_completo, departamento_id: e.departamento_id,
+      departamento_nombre: e.departamento_nombre, puesto_nombre: e.puesto_nombre
+    })));
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ mensaje: 'Error al obtener los empleados' });
+  }
+});
+
+// POST /api/solicitudes-permiso/asignar  { empleadoId, fechaInicio, fechaFin, horaInicio, horaFin, motivo, motivoOtro?, comentario? }
+router.post('/asignar', verificarToken, requierePermiso('permisos.asignar'), async (req, res) => {
+  try {
+    const { empleadoId, fechaInicio, fechaFin, horaInicio, horaFin, motivo, motivoOtro, comentario } = req.body;
+    if (!empleadoId || !fechaInicio || !fechaFin || !horaInicio || !horaFin || !motivo) {
+      return res.status(400).json({ mensaje: 'Selecciona al empleado y completa las fechas, el horario y el motivo' });
+    }
+
+    const { miEmpleadoId, lista } = await empleadosAsignables(req);
+    if (miEmpleadoId !== null && Number(empleadoId) === miEmpleadoId) {
+      return res.status(403).json({ mensaje: 'No puedes asignarte un permiso a ti mismo. Debe hacerlo otro usuario con ese permiso.' });
+    }
+    const empleado = lista.find(e => e.id === Number(empleadoId));
+    if (!empleado) {
+      return res.status(403).json({ mensaje: 'Solo puedes asignar permisos a empleados activos de tu equipo' });
+    }
+
+    const validacionMotivo = validarMotivo(motivo, motivoOtro);
+    if (validacionMotivo.error) return res.status(400).json({ mensaje: validacionMotivo.error });
+
+    if (!fechaEsHoyOFutura(fechaInicio)) return res.status(400).json({ mensaje: 'La fecha de inicio no puede ser anterior a hoy' });
+    if (fechaFin < fechaInicio) return res.status(400).json({ mensaje: 'La fecha fin no puede ser anterior a la fecha inicio' });
+    const errorFechas = validarFechasLaborables(fechaInicio, fechaFin);
+    if (errorFechas) return res.status(400).json({ mensaje: errorFechas });
+    const errorFeriado = await validarFechasNoFeriado(fechaInicio, fechaFin);
+    if (errorFeriado) return res.status(400).json({ mensaje: errorFeriado });
+    const validacionHorario = validarHorarioPermiso(horaInicio, horaFin);
+    if (validacionHorario.error) return res.status(400).json({ mensaje: validacionHorario.error });
+    const horario = validacionHorario.horario;
+
+    const conflicto = await disponibilidadModel.existeTraslape(empleado.id, fechaInicio, fechaFin);
+    if (conflicto) {
+      return res.status(409).json({
+        mensaje: `${empleado.nombre_completo} ya tiene un(a) ${conflicto.tipo} registrado(a) del ${formatearFecha(conflicto.fecha_inicio)} al ${formatearFecha(conflicto.fecha_fin)} que se traslapa con estas fechas.`
+      });
+    }
+
+    const comentarioTexto = String(comentario || '').trim().slice(0, 255) || null;
+    const id = await solicitudModel.crearAsignada({
+      empleadoId: empleado.id, fechaInicio, fechaFin, horario, motivo, motivoOtro: validacionMotivo.otro,
+      comentario: comentarioTexto, asignadoPorUsuarioId: req.usuario.id
+    });
+
+    // Aviso (nunca impide que la asignación quede guardada)
+    try {
+      const correoEmpleado = await solicitudModel.obtenerCorreoUsuarioDelEmpleado(empleado.id);
+      const correoJefe = await solicitudModel.obtenerCorreoJefeDeEmpleado(empleado.id);
+      const correosRRHH = await solicitudModel.obtenerCorreosRRHH();
+      const destinatarios = [...new Set([correoEmpleado, correoJefe, ...correosRRHH].filter(Boolean))];
+      if (destinatarios.length > 0) {
+        await enviarCorreo(
+          destinatarios,
+          `Permiso asignado — ${empleado.nombre_completo}`,
+          `<p>Se le asignó un permiso a <strong>${escaparHtml(empleado.nombre_completo)}</strong> (${escaparHtml(empleado.departamento_nombre)}).</p>
+           <p><strong>Del:</strong> ${fechaCorta(fechaInicio)} <strong>al:</strong> ${fechaCorta(fechaFin)}</p>
+           <p><strong>Horario:</strong> ${horario}</p>
+           <p><strong>Motivo:</strong> ${validacionMotivo.otro ? 'Otro: ' + escaparHtml(validacionMotivo.otro) : motivo}</p>
+           ${comentarioTexto ? `<p><strong>Comentario:</strong> ${escaparHtml(comentarioTexto)}</p>` : ''}
+           <p>Ya está aprobado. No afecta el saldo de vacaciones.</p>
+           ${botonEnlaceHtml(enlaceFront('/rrhh/permisos/' + id), 'Ver permiso')}`
+        );
+      }
+    } catch (errCorreo) {
+      console.error('No se pudo avisar la asignación del permiso:', errCorreo.message);
+    }
+
+    res.status(201).json({ id, mensaje: `Permiso asignado a ${empleado.nombre_completo}: queda aprobado y registrado` });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ mensaje: 'Error al asignar el permiso' });
   }
 });
 
@@ -314,7 +408,14 @@ router.put('/:id/cancelar', verificarToken, requierePermiso('permisos.cancelar')
     const solicitud = await solicitudModel.buscarPorId(req.params.id);
     if (!solicitud) return res.status(404).json({ mensaje: 'Solicitud no encontrada' });
 
-    if (solicitud.creado_por_usuario_id === req.usuario.id) {
+    // Lo propio: si lo pidió el empleado, quien lo creó; si lo ASIGNÓ otra persona, la creó quien asignó (que sí puede corregirlo)
+    // y lo propio es que el empleado sea quien está gestionando.
+    let esPropia = solicitud.creado_por_usuario_id === req.usuario.id;
+    if (solicitud.asignado_por_usuario_id) {
+      const miEmpleado = await obtenerEmpleadoDeUsuario(req.usuario.id);
+      esPropia = !!miEmpleado && miEmpleado.id === solicitud.empleado_id;
+    }
+    if (esPropia) {
       return res.status(403).json({ mensaje: 'No puedes cancelar tu propia solicitud. Debe hacerlo otro usuario de RRHH o Administración.' });
     }
     if (!veTodaLaEmpresa(req)) {

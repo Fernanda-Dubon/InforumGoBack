@@ -17,6 +17,25 @@ async function crear(datos) {
   return result.insertId;
 }
 
+// Incapacidad ASIGNADA por un jefe o por quien tenga el permiso: se crea directamente Aprobada y queda el registro de quién la
+// asignó y cuándo. No afecta ningún saldo. La evidencia es opcional al asignar: sin archivo, sus 3 columnas quedan vacías ('').
+async function crearAsignada(datos) {
+  const [result] = await pool.query(
+    `INSERT INTO incapacidades
+      (empleado_id, tipo_incapacidad, tipo_otro, numero_incapacidad, fecha_inicio, fecha_fin,
+       diagnostico, archivo_nombre, archivo_ruta, archivo_mime, estado,
+       creado_por_usuario_id, revisado_por_usuario_id, fecha_revision, asignado_por_usuario_id, asignado_en)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Aprobado', ?, ?, NOW(), ?, NOW())`,
+    [
+      datos.empleadoId, datos.tipoIncapacidad, datos.tipoOtro || null, datos.numeroIncapacidad || '',
+      datos.fechaInicio, datos.fechaFin, datos.diagnostico,
+      datos.archivoNombre || '', datos.archivoRuta || '', datos.archivoMime || '',
+      datos.asignadoPorUsuarioId, datos.asignadoPorUsuarioId, datos.asignadoPorUsuarioId
+    ]
+  );
+  return result.insertId;
+}
+
 async function listarTodas() {
   const [rows] = await pool.query(
     `SELECT i.*, e.nombre_completo, e.codigo, d.nombre AS departamento_nombre,
@@ -60,6 +79,7 @@ async function listarPorEmpleado(empleadoId) {
      JOIN departamentos d ON d.id = e.departamento_id
      JOIN puestos p ON p.id = e.puesto_id
      LEFT JOIN usuarios ur ON ur.id = i.revisado_por_usuario_id
+     LEFT JOIN usuarios uc ON uc.id = i.cancelado_por_usuario_id
      WHERE i.empleado_id = ?
      ORDER BY i.creado_en DESC`,
     [empleadoId]
@@ -86,13 +106,14 @@ async function buscarPorNumeroYEmpleado(empleadoId, numeroIncapacidad, excluirId
 async function buscarPorId(id) {
   const [rows] = await pool.query(
     `SELECT i.*, e.nombre_completo, e.codigo, e.departamento_id, d.nombre AS departamento_nombre, p.nombre AS puesto_nombre,
-            ur.nombre AS revisado_por_nombre, uc.nombre AS cancelado_por_nombre
+            ur.nombre AS revisado_por_nombre, uc.nombre AS cancelado_por_nombre, uas.nombre AS asignado_por_nombre
      FROM incapacidades i
      JOIN empleados e ON e.id = i.empleado_id
      JOIN departamentos d ON d.id = e.departamento_id
      JOIN puestos p ON p.id = e.puesto_id
      LEFT JOIN usuarios ur ON ur.id = i.revisado_por_usuario_id
      LEFT JOIN usuarios uc ON uc.id = i.cancelado_por_usuario_id
+     LEFT JOIN usuarios uas ON uas.id = i.asignado_por_usuario_id
      WHERE i.id = ?`,
     [id]
   );
@@ -179,6 +200,7 @@ async function obtenerCorreosRRHH() {
 
 module.exports = {
   crear,
+  crearAsignada,
   listarTodas,
   listarPorDepartamentos,
   listarPorEmpleado,
