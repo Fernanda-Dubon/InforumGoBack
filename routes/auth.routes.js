@@ -8,6 +8,7 @@ const crypto = require('crypto');
 const tokenRecuperacionModel = require('../models/tokenRecuperacion.model');
 const { enviarCorreo } = require('../utils/mailer');
 const { actualizarPassword, buscarPorId } = require('../models/usuario.model');
+const { crearLimitadorLogin } = require('../middleware/seguridad');
 
 function escaparHtml(texto) {
   return String(texto).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -52,7 +53,10 @@ async function construirSesion(usuario) {
   };
 }
 
-router.post('/login', async (req, res) => {
+// Fuerza bruta: 5 intentos fallidos con el mismo correo desde la misma IP bloquean 15 minutos (respuesta 429).
+const limitadorLogin = crearLimitadorLogin({ maxIntentos: 5, ventanaMs: 15 * 60 * 1000, bloqueoMs: 15 * 60 * 1000 });
+
+router.post('/login', limitadorLogin.verificar, async (req, res) => {
   try {
     const { email, password } = req.body;
 
@@ -60,8 +64,10 @@ router.post('/login', async (req, res) => {
       return res.status(400).json({ mensaje: 'Email y contraseña son obligatorios' });
     }
 
+    // La consulta usa parámetros (?), así que un correo como  ' OR '1'='1  se busca como texto y no altera el SQL.
     const usuario = await buscarPorEmail(email);
     if (!usuario) {
+      limitadorLogin.registrarFallo(req);
       return res.status(401).json({ mensaje: 'Credenciales inválidas' });
     }
 
@@ -71,9 +77,11 @@ router.post('/login', async (req, res) => {
 
     const passwordValido = await bcrypt.compare(password, usuario.password_hash);
     if (!passwordValido) {
+      limitadorLogin.registrarFallo(req);
       return res.status(401).json({ mensaje: 'Credenciales inválidas' });
     }
 
+    limitadorLogin.limpiar(req);
     res.json(await construirSesion(usuario));
   } catch (err) {
     console.error('Error en login:', err);

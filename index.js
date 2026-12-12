@@ -40,6 +40,13 @@ const dashboardEmpleadoRoutes = require('./routes/dashboardEmpleado.routes');
 const app = express();
 const PORT = process.env.PORT || 3000; // 1. Puerto de Render o 2. Puerto local
 
+//*************SEGURIDAD************
+// Render pasa la IP real del cliente en X-Forwarded-For (un proxy delante); se usa para el bloqueo de intentos.
+app.set('trust proxy', 1);
+app.disable('x-powered-by'); // no anunciar que el servidor es Express
+const { headersSeguridad } = require('./middleware/seguridad');
+app.use(headersSeguridad); // CSP, X-Frame-Options, nosniff, Referrer-Policy y HSTS en todas las respuestas
+
 //*************CORS************
 // Middlewares globales
 const ORIGENES_PERMITIDOS = [

@@ -1,0 +1,19 @@
+name: Pruebas
+
+# Corre las pruebas automáticas en cada push y en cada pull request.
+# No usa secretos ni la base de datos real: las pruebas reemplazan la base por datos en memoria.
+on:
+  push:
+  pull_request:
+
+jobs:
+  pruebas:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
